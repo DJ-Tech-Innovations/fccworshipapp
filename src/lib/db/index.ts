@@ -97,10 +97,10 @@ export function refreshAll(): void {
 
 /* ───────────────────────────── Writes ───────────────────────────── */
 
-export { saveSlots, setWorshipLeader, setEventStatus, setSlidesReady } from "./lineup-writes";
+export { saveSlots, setWorshipLeader, setEventStatus, setSlidesReady, renameSongInLineups } from "./lineup-writes";
 export { createEvents, duplicateLineup } from "./events-create";
 export type { CreateEventsResult } from "./events-create";
-export { upsertSong, addMissingSongs, deleteSong, importSongs, importSongsFromTab, syncSongLibrary } from "./songs";
+export { upsertSong, addMissingSongs, deleteSong, importSongs, importSongsFromTab, renameSong, syncSongLibrary } from "./songs";
 export type { ImportSummary, LibrarySyncResult, TabImportResult } from "./songs";
 export { upsertRole, deleteRole } from "./roles";
 export { upsertServiceType, deleteServiceType } from "./service-types";

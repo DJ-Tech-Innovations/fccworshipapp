@@ -4,7 +4,8 @@ import { type CellRef, cellToA1, indexToCol, quoteSheet, rangeA1 } from "./a1";
 import { invalidate, TAGS } from "./cache";
 import { type CellMap, type EventCells, getCellMap } from "./cellmap";
 import { BLOCK, TABS } from "./schema";
-import { batchGetRanges, batchWriteValues, type ValueWrite } from "./sheets";
+import { parseLineup } from "./parse";
+import { batchGetRanges, batchWriteValues, readTables, type ValueWrite } from "./sheets";
 import { normalizeText } from "./table";
 import { ConflictError, NotFoundError, type SlotPatch, type SlotValues, StructureError } from "./types";
 
@@ -143,6 +144,44 @@ export async function saveSlots(eventId: string, patches: SlotPatch[], submitted
   });
   if (result.changedSlots.length) invalidate(TAGS.lineup);
   return result;
+}
+
+/**
+ * Renames a song in every lineup that uses it (past and upcoming), by writing
+ * the new title into each slot's "Song Lineup" title cell. A cell that no
+ * longer holds the old title (someone just changed it) is left alone.
+ * Returns how many slots were renamed.
+ */
+export async function renameSongInLineups(from: string, to: string): Promise<number> {
+  const key = canon(from);
+  const title = normalizeText(to);
+  if (!key || !title || (key === canon(title) && normalizeText(from) === title)) return 0;
+  const slots = parseLineup((await readTables([TABS.lineup]))[TABS.lineup]).filter((s) => canon(s.song_title) === key);
+  if (slots.length === 0) return 0;
+
+  const renamed = await withCellMap(async (map) => {
+    const cells = slots
+      .map((s) => {
+        const at = map.slotIndex[s.id];
+        return at ? map.events[at.eventId]?.slots[at.slotOrder] : undefined;
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    if (cells.length === 0) return 0;
+    const grids = await batchGetRanges(cells.map((c) => rangeA1(TABS.songLineup, c.refs.song_title)));
+    const now = nowManilaIso();
+    const writes: ValueWrite[] = [];
+    let count = 0;
+    cells.forEach((c, i) => {
+      if (canon(grids[i]?.[0]?.[0]) !== key) return;
+      writes.push({ range: rangeA1(TABS.songLineup, c.refs.song_title), values: [[title]] });
+      writes.push({ range: plainCell(TABS.lineup, map.lineupCols, "updated_at", c.lineupRow), values: [[now]] });
+      count++;
+    });
+    if (writes.length) await batchWriteValues(writes);
+    return count;
+  });
+  if (renamed) invalidate(TAGS.lineup);
+  return renamed;
 }
 
 /** Sets the worship leader name in the merged F:H input of the block header. */

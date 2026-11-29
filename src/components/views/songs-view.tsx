@@ -205,7 +205,15 @@ export function SongsView() {
         </DialogContent>
       </Dialog>
 
-      {editing && <SongEditorDialog open onOpenChange={(o) => !o && setEditing(null)} song={editing.song} titleEditable={editing.isNew} />}
+      {editing && (
+        <SongEditorDialog
+          open
+          onOpenChange={(o) => !o && setEditing(null)}
+          song={editing.song}
+          titleEditable={editing.isNew}
+          renamable={!editing.isNew}
+        />
+      )}
     </div>
   );
 }

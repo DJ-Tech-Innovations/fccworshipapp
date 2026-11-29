@@ -1,13 +1,14 @@
-import { quoteSheet } from "./a1";
+import { indexToCol, quoteSheet } from "./a1";
 import { ensureBootstrapped } from "./bootstrap";
 import { invalidate, TAGS } from "./cache";
 import { parseLineup, parseSongs } from "./parse";
 import { appendRows, batchUpdate, batchWriteValues, deleteRows, getSheetProps, readTables, type ValueWrite } from "./sheets";
+import { nowManilaIso } from "../time";
 import { songSchema } from "../validation";
 import { lineupDefaults, matchKey, rowsToSongs, type ImportProblem } from "../song-import";
 import { HEADERS, TABS } from "./schema";
 import { isSheetError, raw, rowFromRecord, str } from "./table";
-import { NotFoundError, type Song } from "./types";
+import { ConflictError, NotFoundError, type Song } from "./types";
 
 const toRecord = (s: Song) => ({
   title: s.title.trim(),
@@ -71,6 +72,31 @@ export async function addMissingSongs(songs: Pick<Song, "title" | "artist" | "de
   return rows.length;
 }
 
+/**
+ * Renames a library song (keeping its lyrics, chords and key) and saves the
+ * other details. The new title must not belong to another library song; a
+ * change of capitals only is fine. If the old title was only known from
+ * lineups (not yet in the tab), the song is added under the new title.
+ */
+export async function renameSong(from: string, song: Song): Promise<void> {
+  const t = await freshSongsTable();
+  const headers = t.headers.length ? t.headers : [...HEADERS.songs];
+  const fromKey = from.trim().toLowerCase();
+  const toKey = song.title.trim().toLowerCase();
+  if (toKey !== fromKey && t.rows.some((r) => str(t, r, "title").toLowerCase() === toKey)) {
+    throw new ConflictError(`A song called "${song.title.trim()}" is already in the library. Pick another title, or delete one of them.`);
+  }
+  const row = t.rows.find((r) => str(t, r, "title").toLowerCase() === fromKey);
+  if (row) {
+    const existing = parseSongs({ ...t, rows: [row] })[0];
+    const merged: Song = { ...existing, ...song, title: song.title.trim() };
+    await batchWriteValues([{ range: `${quoteSheet(TABS.songs)}!A${row.sheetRow}`, values: [rowFromRecord(headers, toRecord(merged))] }]);
+  } else {
+    await appendRows(TABS.songs, [rowFromRecord(headers, toRecord(song))]);
+  }
+  invalidate(TAGS.songs);
+}
+
 export async function deleteSong(title: string): Promise<void> {
   const t = await freshSongsTable();
   const key = title.trim().toLowerCase();
@@ -86,6 +112,8 @@ export interface ImportSummary {
   unchanged: number;
   /** Titles added or changed, in import order. */
   titles: string[];
+  /** What happened to each title (lower-case key). */
+  outcomes: Record<string, "created" | "updated" | "unchanged">;
 }
 
 /**
@@ -108,7 +136,7 @@ export async function importSongs(songs: Song[], opts: { updateExisting: boolean
 
   const writes: ValueWrite[] = [];
   const appends: ReturnType<typeof rowFromRecord>[] = [];
-  const summary: ImportSummary = { created: 0, updated: 0, unchanged: 0, titles: [] };
+  const summary: ImportSummary = { created: 0, updated: 0, unchanged: 0, titles: [], outcomes: {} };
   const seen = new Set<string>();
 
   for (const raw of songs) {
@@ -121,6 +149,7 @@ export async function importSongs(songs: Song[], opts: { updateExisting: boolean
     if (row) {
       if (!opts.updateExisting) {
         summary.unchanged++;
+        summary.outcomes[k] = "unchanged";
         continue;
       }
       const current = parseSongs({ ...t, rows: [row] })[0];
@@ -128,10 +157,12 @@ export async function importSongs(songs: Song[], opts: { updateExisting: boolean
       for (const f of ["artist", "defaultKey", "chordsUrl", "lyrics", "chordpro"] as const) if (song[f]) merged[f] = song[f];
       if ((Object.keys(merged) as (keyof Song)[]).every((f) => merged[f] === current[f])) {
         summary.unchanged++;
+        summary.outcomes[k] = "unchanged";
         continue;
       }
       writes.push({ range: `${quoteSheet(TABS.songs)}!A${row.sheetRow}`, values: [rowFromRecord(headers, toRecord(merged))] });
       summary.updated++;
+      summary.outcomes[k] = "updated";
       summary.titles.push(current.title);
     } else {
       const d = defaults.get(k);
@@ -139,6 +170,7 @@ export async function importSongs(songs: Song[], opts: { updateExisting: boolean
         rowFromRecord(headers, toRecord({ ...song, artist: song.artist || d?.artist || "", defaultKey: song.defaultKey || d?.key || "" })),
       );
       summary.created++;
+      summary.outcomes[k] = "created";
       summary.titles.push(title);
     }
   }
@@ -151,24 +183,37 @@ export async function importSongs(songs: Song[], opts: { updateExisting: boolean
 
 export interface TabImportResult extends ImportSummary {
   problems: ImportProblem[];
-  /** Rows left in the "Song Import" tab (the ones with problems). */
+  /** Rows that couldn't be imported (reason written in import_status). */
   remaining: number;
+  /** Rows that were waiting to be imported this time. */
+  pending: number;
 }
+
+/** import_status values that mean "already in the library"; those rows are skipped. */
+const DONE_STATUS_RE = /^(imported|updated|already in library)\b/i;
 
 /**
  * Imports the rows typed or pasted into the visible "Song Import" tab.
- * Imported rows are removed from the tab; rows that couldn't be imported stay,
- * with the reason in the "import_status" column.
+ * Rows stay in the tab: each processed row gets a status in "import_status"
+ * ("imported", "updated", "already in library", or the reason it was skipped).
+ * Rows already marked done are skipped next time; set a row's status to blank
+ * or "pending" to import it again. Runs from Admin → Import and on every
+ * Sync by someone who can edit songs.
  */
 export async function importSongsFromTab(opts: { updateExisting: boolean; keyOptions: readonly string[] }): Promise<TabImportResult> {
   await ensureBootstrapped();
   const tab = (await readTables([TABS.songImport]))[TABS.songImport];
   const statusCol = tab.idx.import_status;
-  // Read the grid without the app's status column so it is never imported.
-  const width = Math.max(tab.headers.length, ...tab.rows.map((r) => r.cells.length));
+  const statusOf = (r: (typeof tab.rows)[number]) => (statusCol === undefined ? "" : str(tab, r, "import_status"));
+  const waiting = tab.rows.filter((r) => !DONE_STATUS_RE.test(statusOf(r)));
+  const empty: TabImportResult = { created: 0, updated: 0, unchanged: 0, titles: [], outcomes: {}, problems: [], remaining: 0, pending: 0 };
+  if (waiting.length === 0) return empty;
+
+  // Grid of the waiting rows only (other rows blank), without the status column.
+  const width = Math.max(tab.headers.length, ...waiting.map((r) => r.cells.length));
   const grid: (string | number | boolean | null | undefined)[][] = [];
   grid[0] = tab.headers.map((h, i) => (i === statusCol ? "" : h));
-  for (const r of tab.rows) grid[r.sheetRow - 1] = Array.from({ length: width }, (_, i) => (i === statusCol ? "" : r.cells[i]));
+  for (const r of waiting) grid[r.sheetRow - 1] = Array.from({ length: width }, (_, i) => (i === statusCol ? "" : r.cells[i]));
   for (let i = 0; i < grid.length; i++) grid[i] ??= [];
 
   const parsed = rowsToSongs(grid, 1);
@@ -176,30 +221,36 @@ export async function importSongsFromTab(opts: { updateExisting: boolean; keyOpt
   for (const r of parsed.rows) {
     const res = songSchema.safeParse(r.song);
     if (res.success) valid.push(res.data);
-    else parsed.problems.push({ row: r.row, message: `"${r.song.title}": ${res.error.issues[0]?.message ?? "invalid"}` });
+    else parsed.problems.push({ row: r.row, message: `${res.error.issues[0]?.message ?? "Invalid"} (“${r.song.title}”)` });
   }
   const summary = await importSongs(valid, opts);
 
-  // Rows with a problem stay (moved up, with the reason); everything else is
-  // cleared. Cells are blanked rather than rows deleted, so the tab keeps its
-  // size and its Key dropdown.
-  const problemRows = new Map<number, string>();
-  for (const p of parsed.problems) {
-    // Combined duplicates were imported together with the first row.
-    if (p.row > 1 && !/were combined/.test(p.message)) problemRows.set(p.row, p.message);
+  // Status for every waiting row: by its title's outcome, else its problem.
+  const problemByRow = new Map<number, string>();
+  for (const p of parsed.problems) if (p.row > 1 && !/were combined/.test(p.message)) problemByRow.set(p.row, p.message);
+  const today = nowManilaIso().slice(0, 10);
+  const label = { created: `imported ${today}`, updated: `updated ${today}`, unchanged: "already in library" } as const;
+  const newStatus = new Map<number, string>();
+  let remaining = 0;
+  for (const r of waiting) {
+    const key = str(tab, r, "title").replace(/\s+/g, " ").toLowerCase();
+    const problem = problemByRow.get(r.sheetRow);
+    const outcome = key && !problem ? summary.outcomes[key] : undefined;
+    if (outcome) newStatus.set(r.sheetRow, label[outcome]);
+    else {
+      newStatus.set(r.sheetRow, `skipped: ${problem ?? "no title"}`);
+      remaining++;
+    }
   }
-  const lastRow = Math.max(1, ...tab.rows.map((r) => r.sheetRow));
-  if (parsed.columns.includes("title") && lastRow > 1) {
-    const outWidth = Math.max(width, (statusCol ?? -1) + 1);
-    const kept = tab.rows
-      .filter((r) => problemRows.has(r.sheetRow))
-      .map((r) =>
-        Array.from({ length: outWidth }, (_, i) => (i === statusCol ? (problemRows.get(r.sheetRow) ?? "") : String(r.cells[i] ?? ""))),
-      );
-    const blank = Array.from({ length: lastRow - 1 - kept.length }, () => Array.from({ length: outWidth }, () => ""));
-    await batchWriteValues([{ range: `${quoteSheet(TABS.songImport)}!A2`, values: [...kept, ...blank] }]);
+
+  if (statusCol !== undefined && parsed.columns.includes("title")) {
+    // One write for the whole status column; rows not processed keep their status.
+    const lastRow = Math.max(...tab.rows.map((r) => r.sheetRow));
+    const byRow = new Map(tab.rows.map((r) => [r.sheetRow, statusOf(r)] as const));
+    const values = Array.from({ length: lastRow - 1 }, (_, i) => [newStatus.get(i + 2) ?? byRow.get(i + 2) ?? ""]);
+    await batchWriteValues([{ range: `${quoteSheet(TABS.songImport)}!${indexToCol(statusCol)}2`, values }]);
   }
-  return { ...summary, problems: parsed.problems, remaining: problemRows.size };
+  return { ...summary, problems: parsed.problems, remaining, pending: waiting.length };
 }
 
 /**
@@ -240,7 +291,7 @@ export interface LibrarySyncResult {
 }
 
 /**
- * Makes the hidden "Songs" tab the complete song library:
+ * Makes the "Songs" tab the complete song library:
  * - adds every song title used in a lineup that isn't in the tab yet
  *   (with the most recent artist and most used key as defaults);
  * - clears formula errors such as "#REF!" from song rows, filling a blank

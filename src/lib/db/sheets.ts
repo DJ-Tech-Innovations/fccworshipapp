@@ -115,7 +115,7 @@ export async function deleteRows(tab: string, sheetRows: number[]): Promise<void
 }
 
 const APP_TABS: { title: string; headers: readonly string[]; hidden: boolean }[] = [
-  { title: TABS.songs, headers: HEADERS.songs, hidden: true },
+  { title: TABS.songs, headers: HEADERS.songs, hidden: false },
   { title: TABS.roles, headers: HEADERS.roles, hidden: true },
   { title: TABS.serviceTypes, headers: HEADERS.serviceTypes, hidden: true },
   { title: TABS.loginThrottle, headers: HEADERS.loginThrottle, hidden: true },
@@ -129,7 +129,7 @@ const APP_TABS: { title: string; headers: readonly string[]; hidden: boolean }[]
 let ensured = false;
 
 /**
- * Creates any missing app-owned tabs (hidden "Songs" and "LoginThrottle", plus
+ * Creates any missing app-owned tabs ("Songs", hidden "LoginThrottle" etc., plus
  * Users/Availability if someone deleted them) with headers.
  * Never touches existing tabs. Returns the titles it created.
  */

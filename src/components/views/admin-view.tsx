@@ -300,7 +300,15 @@ function SongsTab() {
         </ul>
       )}
       <SongImportDialog open={importing} onOpenChange={setImporting} />
-      {editing && <SongEditorDialog open onOpenChange={(o) => !o && setEditing(null)} song={editing.song} titleEditable={editing.isNew} />}
+      {editing && (
+        <SongEditorDialog
+          open
+          onOpenChange={(o) => !o && setEditing(null)}
+          song={editing.song}
+          titleEditable={editing.isNew}
+          renamable={!editing.isNew}
+        />
+      )}
       <AlertDialog open={Boolean(deleting)} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent className="rounded-3xl">
           <AlertDialogHeader>

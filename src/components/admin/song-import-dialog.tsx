@@ -163,8 +163,10 @@ export function SongImportDialog({ open, onOpenChange }: { open: boolean; onOpen
       const res = await importSongsFromTabAction({ updateExisting });
       if (!res.ok) return void setError(res.error);
       const r = res.data;
-      if (r.created + r.updated + r.unchanged === 0 && r.problems.length === 0) {
-        setError("The Song Import tab has no songs yet. Paste them under the headings first.");
+      if (r.pending === 0) {
+        setError(
+          "Nothing is waiting in the Song Import tab. Every row is already imported. To import a row again, set its import_status to “pending”.",
+        );
         return;
       }
       toast.success(`Imported: ${summaryText(r)}`);
@@ -503,12 +505,13 @@ function TabStep({ problems }: { problems: ImportProblem[] | null }) {
         ))}
       </ol>
       <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
-        Rows are cleared from the tab once imported. Rows with a problem stay there, with the reason in{" "}
-        <span className="font-mono text-xs">import_status</span>.
+        New rows are also imported automatically whenever an admin taps Sync. Each row&apos;s result is written in{" "}
+        <span className="font-mono text-xs">import_status</span>; rows marked imported are skipped next time. Set it to
+        &ldquo;pending&rdquo; to import a row again.
       </p>
       {problems && problems.length > 0 && (
         <div className="mt-4">
-          <p className="text-sm font-medium">{plural(problems.length, "row")} left in the tab:</p>
+          <p className="text-sm font-medium">{plural(problems.length, "row")} couldn&apos;t be imported:</p>
           <ProblemList problems={problems} defaultOpen />
         </div>
       )}

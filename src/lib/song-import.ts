@@ -4,7 +4,7 @@ import type { Song } from "./db/types";
  * Bulk song import: turns a CSV file, an Excel sheet or the "Song Import" tab
  * into library songs. Pure functions, used by the browser and the server.
  *
- * Columns follow the song library (the hidden "Songs" tab):
+ * Columns follow the song library (the "Songs" tab):
  *   title · artist · default_key · chords_url · lyrics · chordpro
  * Friendly headings work too ("Song Title", "Artist / Version", "Key", "Link"…).
  * Only a title is required; anything left blank gets a default (see importSongs).

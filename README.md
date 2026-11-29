@@ -18,7 +18,7 @@ The existing Google Spreadsheet **"P&W Song Lineup + Database"** stays the datab
 │ talks only on "Sync" tap │ ◀────────────── │        │                            │ ◀──────── │ Song Lineup (yellow  │
 │ Service worker (Serwist) │   JSON          │        ▼                            │ batchUpdate│  input cells)        │
 │ + localStorage copy      │                 │ lib/auth  (iron-session, roles)     │           │ Users, Availability  │
-│   → works offline        │                 │ lib/db    (repository, the ONLY     │           │ Songs* (hidden)      │
+│   → works offline        │                 │ lib/db    (repository, the ONLY     │           │ Songs*               │
 └──────────────────────────┘                 │            module that touches the  │           │ LoginThrottle* (hid.)│
                                              │            sheet) + "use cache" 30s │           └──────────────────────┘
                                              └─────────────────────────────────────┘            * created on first run
@@ -84,7 +84,7 @@ src/
 │  │  ├─ append.ts              Pure planner for new blocks (banner, format, formulas)
 │  │  ├─ events-create.ts       Loads layout + runs the one-batch append
 │  │  ├─ cache.ts               "use cache" readers + tags + invalidate()
-│  │  ├─ bootstrap.ts           Creates hidden Songs tab and seeds it from Lineup
+│  │  ├─ bootstrap.ts           Creates the Songs tab and seeds it from Lineup
 │  │  └─ sheets.ts, parse.ts, table.ts, songs.ts, people.ts, schema.ts, types.ts
 │  ├─ auth/                     iron-session cookie, DAL, permissions, rate limiting
 │  ├─ music.ts, chordpro.ts     Transpose, capo hints, ChordPro parse/transpose
@@ -102,7 +102,7 @@ tests/    formula, cell map, block append, offline outbox, music/ChordPro, time 
 **Admin → Songs → Import** adds many songs at once, from either:
 
 - **An Excel (.xlsx) or CSV file.** The first sheet is used, and the first row must be the headings. **Template** downloads a CSV with the right headings.
-- **The "Song Import" tab** in the spreadsheet (the app creates it automatically). Paste rows under the headings, then press **Import from tab**. Imported rows are cleared. Rows that couldn't be imported stay, with the reason in `import_status`.
+- **The "Song Import" tab** in the spreadsheet (the app creates it automatically). Paste rows under the headings. They are imported **automatically on the next Sync** by an admin (or worship leader/media), or right away with **Import from tab**. Rows stay in the tab: `import_status` shows `imported <date>`, `updated <date>`, `already in library` or `skipped: <reason>`. Rows marked imported/updated/already in library are skipped next time; set a row's status to `pending` (or blank) to import it again.
 
 The columns are the same as the song library: `title`, `artist`, `default_key`, `chords_url`, `lyrics`, `chordpro`. Friendly headings like "Song Title", "Key" or "Link" also work. Only the title is required. Defaults:
 
@@ -187,7 +187,7 @@ If you change the script later, publish it with **Deploy → Manage deployments 
 
 Anyone with both the URL and the secret can read and change the sheet, so keep `.env.local` private and never commit it.
 
-On first use the app creates two hidden tabs, **Songs** (seeded with every song title already in `Lineup`) and **LoginThrottle**. It never renames or reformats existing tabs.
+On first use the app creates the **Songs** tab (the song library, seeded with every song title already in `Lineup`) and the hidden app tabs (**LoginThrottle**, **Roles**, …). It never renames, hides or reformats existing tabs. If an older setup created **Songs** hidden, show it with **View → Hidden sheets → Songs**.
 
 > The sheet's README tab says the Lineup formulas will be converted to plain values when the app goes live. **This app does not do that.** It keeps the formulas and writes to the yellow cells, so the Song Lineup tab stays the source of truth. You may want to update that README line.
 

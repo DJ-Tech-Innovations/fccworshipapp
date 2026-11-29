@@ -7,7 +7,7 @@ import { DEFAULT_ROLES } from "../auth/permissions";
 import { DEFAULT_SERVICE_TYPES, joinSlots } from "../service-types";
 
 /**
- * First-run setup: creates missing app tabs and, if the hidden "Songs" tab was
+ * First-run setup: creates missing app tabs and, if the "Songs" tab was
  * just created, seeds it with the distinct song titles already in "Lineup"
  * (most recent artist/version, most used key).
  */

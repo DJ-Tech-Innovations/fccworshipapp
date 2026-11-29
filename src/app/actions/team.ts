@@ -3,7 +3,18 @@
 import { type ActionResult, runAction } from "@/lib/action-result";
 import { authorize } from "@/lib/auth/dal";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { deleteSong, getEvent, getKeyOptions, importSongs, importSongsFromTab, setAvailability, upsertSong } from "@/lib/db";
+import {
+  deleteSong,
+  getEvent,
+  getKeyOptions,
+  importSongs,
+  importSongsFromTab,
+  renameSong,
+  renameSongInLineups,
+  setAvailability,
+  upsertSong,
+} from "@/lib/db";
+import { can } from "@/lib/auth/permissions";
 import type { ImportSummary, TabImportResult } from "@/lib/db";
 import { todayManila } from "@/lib/time";
 import { availabilitySchema, importSongsSchema, songSchema } from "@/lib/validation";
@@ -27,6 +38,23 @@ export async function saveSongAction(input: unknown): Promise<ActionResult<{ res
     await authorize("songs:edit");
     const song = songSchema.parse(input);
     return { result: await upsertSong(song) };
+  });
+}
+
+/**
+ * Renames a library song. With `updateLineups` (needs lineup editing rights)
+ * every lineup that used the old title gets the new one, so the song's
+ * history stays together.
+ */
+export async function renameSongAction(input: unknown): Promise<ActionResult<{ lineups: number }>> {
+  return runAction(async () => {
+    const user = await authorize("songs:edit");
+    const { from, song, updateLineups } = z
+      .object({ from: z.string().trim().min(1).max(200), song: songSchema, updateLineups: z.boolean() })
+      .parse(input);
+    await renameSong(from, song);
+    const lineups = updateLineups && can(user, "lineup:edit") ? await renameSongInLineups(from, song.title) : 0;
+    return { lineups };
   });
 }
 
