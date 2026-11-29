@@ -140,7 +140,7 @@ export function NewEventView() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="max-w-2xl space-y-5">
       <PageHeader title="New service" subtitle="Adds a formatted block to “Song Lineup” and the matching database rows." />
 
       <div role="tablist" className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
@@ -351,12 +351,12 @@ export function NewEventView() {
                   {synced ? (
                     <Link
                       href={`/events/${c.id}/edit`}
-                      className="flex min-h-11 items-center justify-between gap-3 py-2 hover:text-gold-text"
+                      className="flex min-h-12 items-center justify-between gap-3 py-2 hover:text-gold-text"
                     >
-                      <span>
+                      <span className="min-w-0">
                         <strong>{c.title}</strong> <span className="text-muted-foreground">· {formatLongDate(c.date)}</span>
                       </span>
-                      <span className="text-sm font-semibold">Fill in →</span>
+                      <span className="shrink-0 text-sm font-semibold">Fill in →</span>
                     </Link>
                   ) : (
                     <p className="flex min-h-11 items-center py-2">
@@ -420,13 +420,19 @@ function DateRows({
       <legend className="text-sm font-medium">{rows.length > 1 ? "Dates" : "Date"}</legend>
       <ol className="mt-1 space-y-2">
         {rows.map((r, i) => (
-          <li key={r.key} className={cn("grid gap-2", nameLabel ? "sm:grid-cols-[13rem_1fr_auto]" : "grid-cols-[1fr_auto]")}>
+          <li
+            key={r.key}
+            className={cn(
+              "grid grid-cols-[minmax(0,1fr)_auto] gap-2",
+              nameLabel && "max-sm:rounded-2xl max-sm:bg-muted/50 max-sm:p-2 sm:grid-cols-[13rem_minmax(0,1fr)_auto]",
+            )}
+          >
             <Input
               type="date"
               value={r.date}
               onChange={(e) => set(i, { date: e.target.value })}
               aria-label={`Date ${i + 1}`}
-              className="h-12 rounded-xl text-base"
+              className="h-12 min-w-0 rounded-xl bg-background text-base"
             />
             {nameLabel && (
               <Input
@@ -435,7 +441,7 @@ function DateRows({
                 maxLength={80}
                 placeholder={namePlaceholder}
                 aria-label={`${nameLabel} for date ${i + 1}`}
-                className="h-12 rounded-xl text-base"
+                className="col-span-2 h-12 rounded-xl bg-background text-base max-sm:order-last sm:col-span-1"
               />
             )}
             <button

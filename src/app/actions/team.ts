@@ -3,9 +3,10 @@
 import { type ActionResult, runAction } from "@/lib/action-result";
 import { authorize } from "@/lib/auth/dal";
 import { ForbiddenError } from "@/lib/auth/permissions";
-import { deleteSong, getEvent, setAvailability, upsertSong } from "@/lib/db";
+import { deleteSong, getEvent, getKeyOptions, importSongs, importSongsFromTab, setAvailability, upsertSong } from "@/lib/db";
+import type { ImportSummary, TabImportResult } from "@/lib/db";
 import { todayManila } from "@/lib/time";
-import { availabilitySchema, songSchema } from "@/lib/validation";
+import { availabilitySchema, importSongsSchema, songSchema } from "@/lib/validation";
 import { z } from "zod";
 
 export async function setAvailabilityAction(input: unknown): Promise<ActionResult<{ status: string }>> {
@@ -35,5 +36,23 @@ export async function deleteSongAction(input: unknown): Promise<ActionResult<und
     const { title } = z.object({ title: z.string().trim().min(1).max(200) }).parse(input);
     await deleteSong(title);
     return undefined;
+  });
+}
+
+/** Bulk import from a CSV / Excel file (the browser reads the file and sends the rows in chunks). */
+export async function importSongsAction(input: unknown): Promise<ActionResult<ImportSummary>> {
+  return runAction(async () => {
+    await authorize("songs:edit");
+    const { songs, updateExisting } = importSongsSchema.parse(input);
+    return importSongs(songs, { updateExisting, keyOptions: await getKeyOptions() });
+  });
+}
+
+/** Bulk import from the "Song Import" tab in the spreadsheet. */
+export async function importSongsFromTabAction(input: unknown): Promise<ActionResult<TabImportResult>> {
+  return runAction(async () => {
+    await authorize("songs:edit");
+    const { updateExisting } = z.object({ updateExisting: z.boolean() }).parse(input);
+    return importSongsFromTab({ updateExisting, keyOptions: await getKeyOptions() });
   });
 }

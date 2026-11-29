@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { AppShell, AppShellSkeleton } from "@/components/app/app-shell";
+import { AppShell } from "@/components/app/app-shell";
+import { LogoLoader } from "@/components/app/logo-loader";
 import { SessionProvider } from "@/components/app/session-context";
 import { requireUser } from "@/lib/auth/dal";
 import { getRoles, getServiceTypes } from "@/lib/db";
@@ -15,7 +16,7 @@ async function SessionGate({ children }: { children: React.ReactNode }) {
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <Suspense fallback={<AppShellSkeleton />}>
+    <Suspense fallback={<LogoLoader />}>
       <SessionGate>{children}</SessionGate>
     </Suspense>
   );

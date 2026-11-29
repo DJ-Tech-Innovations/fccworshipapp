@@ -63,7 +63,7 @@ export function SlotsEditor({
               onChange={(e) => set(i, { name: e.target.value })}
               placeholder="Slot name, e.g. Praise 2"
               aria-label={`Slot ${i + 1} name`}
-              className="h-11 flex-1 rounded-xl text-base"
+              className="h-11 min-w-0 flex-1 rounded-xl text-base"
             />
             <button
               type="button"

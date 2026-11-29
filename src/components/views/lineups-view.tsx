@@ -52,7 +52,7 @@ export function LineupsView() {
         }
       />
 
-      <div className="sticky top-14 z-20 -mx-4 space-y-3 bg-background/90 px-4 py-2 backdrop-blur md:top-0 md:mx-0 md:px-0">
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-3 bg-background/90 px-4 py-2 backdrop-blur md:top-0 md:mx-0 md:px-0">
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -84,7 +84,7 @@ export function LineupsView() {
           </button>
         </div>
 
-        <div role="tablist" aria-label="When" className="inline-flex rounded-xl bg-muted p-1">
+        <div role="tablist" aria-label="When" className="grid grid-cols-3 rounded-xl bg-muted p-1 sm:inline-grid">
           {(["upcoming", "past", "all"] as const).map((w) => (
             <button
               key={w}
@@ -102,7 +102,7 @@ export function LineupsView() {
         </div>
 
         {showFilters && (
-          <div className="grid grid-cols-2 gap-3 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 md:grid-cols-5">
+          <div className="grid max-h-[60dvh] grid-cols-2 gap-3 overflow-y-auto rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 sm:grid-cols-3 md:max-h-none lg:grid-cols-5">
             <label className="text-sm font-medium">
               Year
               <select
@@ -133,7 +133,7 @@ export function LineupsView() {
                 ))}
               </select>
             </label>
-            <label className="col-span-2 text-sm font-medium md:col-span-1">
+            <label className="col-span-2 text-sm font-medium sm:col-span-1">
               Type
               <select
                 className={cn(selectCls, "mt-1")}
@@ -170,7 +170,7 @@ export function LineupsView() {
               <button
                 type="button"
                 onClick={() => setFilter((f) => ({ q: f.q }))}
-                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1 rounded-xl text-sm font-semibold text-muted-foreground hover:bg-muted md:col-span-5"
+                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1 rounded-xl text-sm font-semibold text-muted-foreground hover:bg-muted sm:col-span-3 lg:col-span-5"
               >
                 <X className="size-4" aria-hidden /> Clear filters
               </button>

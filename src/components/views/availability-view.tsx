@@ -47,7 +47,7 @@ export function AvailabilityView() {
           Upcoming services will show up here.
         </EmptyState>
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid gap-3 lg:grid-cols-2 lg:items-start">
           {upcoming.slice(0, limit).map((e) => {
             const entries = availability?.team?.byEvent[e.id];
             const yes = entries?.filter((x) => x.status === "available").length ?? 0;
@@ -96,7 +96,7 @@ export function AvailabilityView() {
         <button
           type="button"
           onClick={() => setLimit((l) => l + 12)}
-          className="mt-4 min-h-11 w-full rounded-xl border font-semibold hover:bg-muted"
+          className="mt-4 min-h-12 w-full rounded-xl border font-semibold hover:bg-muted lg:mx-auto lg:block lg:w-64"
         >
           Show more
         </button>

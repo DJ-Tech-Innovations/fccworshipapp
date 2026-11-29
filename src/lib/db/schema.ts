@@ -8,10 +8,16 @@ export const TABS = {
   users: "Users",
   availability: "Availability",
   songs: "Songs",
+  /** Visible app-owned tab: paste or import (File → Import) rows here, then import them from Admin → Songs. */
+  songImport: "Song Import",
   /** Hidden app-owned tab: roles and their permissions (managed by admins). */
   roles: "Roles",
   /** Hidden app-owned tab: service types and their default song slots. */
   serviceTypes: "ServiceTypes",
+  /** Hidden app-owned tab: phones that turned on reminders (Web Push subscriptions). */
+  pushSubscriptions: "PushSubscriptions",
+  /** Hidden app-owned tab: reminders already sent, so a retry never sends twice. */
+  reminderLog: "ReminderLog",
   /** Hidden app-owned tab for persistent login rate limiting. */
   loginThrottle: "LoginThrottle",
 } as const;
@@ -41,9 +47,13 @@ export const HEADERS = {
   users: ["id", "name", "role", "pin_hash", "active"],
   availability: ["id", "event_id", "user_id", "status", "note", "updated_at"],
   songs: ["title", "artist", "default_key", "chords_url", "lyrics", "chordpro"],
+  /** Same columns as the song library, plus a status the app fills in. */
+  songImport: ["title", "artist", "default_key", "chords_url", "lyrics", "chordpro", "import_status"],
   roles: ["id", "label", "color", "permissions", "show_on_login"],
   serviceTypes: ["id", "label", "color", "default_slots"],
   loginThrottle: ["key", "failures", "window_start", "locked_until"],
+  pushSubscriptions: ["id", "user_id", "endpoint", "p256dh", "auth", "device", "created_at"],
+  reminderLog: ["key", "sent_at", "recipients"],
 } as const;
 
 /**

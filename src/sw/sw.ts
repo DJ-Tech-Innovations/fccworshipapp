@@ -88,3 +88,50 @@ self.addEventListener("message", (event) => {
     })(),
   );
 });
+
+/* ───────────────────────── Phone reminders ───────────────────────── */
+
+interface PushData {
+  title?: string;
+  body?: string;
+  url?: string;
+  tag?: string;
+}
+
+self.addEventListener("push", (event) => {
+  let data: PushData = {};
+  try {
+    data = (event.data?.json() as PushData) ?? {};
+  } catch {
+    data = { body: event.data?.text() };
+  }
+  const url = typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/";
+  event.waitUntil(
+    self.registration.showNotification(data.title || "P&W Lineup", {
+      body: data.body ?? "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: data.tag,
+      data: { url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data as { url?: string } | null)?.url ?? "/", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // Reuse an open app window if there is one.
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin) {
+          await client.focus();
+          if ("navigate" in client) await (client as WindowClient).navigate(url).catch(() => null);
+          return;
+        }
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
+});

@@ -146,7 +146,7 @@ export function SlotEditDialog({
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-1 max-sm:[&>button]:flex-1">
             <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 font-semibold hover:bg-muted">
               Cancel
             </button>

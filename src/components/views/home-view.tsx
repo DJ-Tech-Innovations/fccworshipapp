@@ -24,33 +24,42 @@ function NextServiceHero({ event, today }: { event: EventWithSlots; today: strin
   return (
     <section
       aria-labelledby="next-service"
-      className="relative overflow-hidden rounded-3xl bg-navy p-5 text-white shadow-lg md:p-7 dark:ring-1 dark:ring-gold/20"
+      className="relative overflow-hidden rounded-3xl bg-navy p-5 text-white shadow-lg sm:p-6 lg:p-8 dark:ring-1 dark:ring-gold/20"
     >
       <div aria-hidden className="absolute -top-16 -right-16 size-56 rounded-full bg-gold/15 blur-2xl" />
-      <div className="relative">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-gold px-2.5 py-0.5 text-xs font-bold text-gold-foreground">
-            Next service{rel ? ` · ${rel}` : ""}
-          </span>
-          <EventTypeBadge type={event.eventType} className="bg-white/15 text-white" />
-          {event.status === "draft" && <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold">Draft</span>}
-        </div>
-        <h2 id="next-service" className="mt-3 text-2xl font-bold md:text-3xl">
-          {event.title}
-        </h2>
-        <p className="text-white/80">{formatLongDate(event.date, true)}</p>
-        <p className="mt-2 flex items-center gap-2 text-white/90">
-          <Mic2 className="size-4 text-gold" aria-hidden />
-          {event.worshipLeader ? (
-            <span>
-              Worship Leader: <strong>{event.worshipLeader}</strong>
+      <div className="relative lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:gap-8">
+        <div className="flex flex-col">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-gold px-2.5 py-0.5 text-xs font-bold text-gold-foreground">
+              Next service{rel ? ` · ${rel}` : ""}
             </span>
-          ) : (
-            "Worship leader to be announced"
-          )}
-        </p>
+            <EventTypeBadge type={event.eventType} className="bg-white/15 text-white" />
+            {event.status === "draft" && <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold">Draft</span>}
+          </div>
+          <h2 id="next-service" className="mt-3 text-2xl font-bold text-balance sm:text-3xl">
+            {event.title}
+          </h2>
+          <p className="text-white/80">{formatLongDate(event.date, true)}</p>
+          <p className="mt-2 flex items-center gap-2 text-white/90">
+            <Mic2 className="size-4 text-gold" aria-hidden />
+            {event.worshipLeader ? (
+              <span>
+                Worship Leader: <strong>{event.worshipLeader}</strong>
+              </span>
+            ) : (
+              "Worship leader to be announced"
+            )}
+          </p>
 
-        <ol className="mt-5 grid gap-2 md:grid-cols-2">
+          <Link
+            href={`/events/${event.id}`}
+            className="mt-6 hidden min-h-12 items-center gap-2 self-start rounded-2xl bg-white px-5 font-semibold text-navy transition hover:bg-cream active:scale-[0.98] lg:inline-flex"
+          >
+            Open lineup <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        </div>
+
+        <ol className="mt-5 grid content-start gap-2 sm:grid-cols-2 lg:mt-0 lg:grid-cols-1 xl:grid-cols-2">
           {event.slots.map((s) => (
             <li key={s.id} className="flex items-center gap-3 rounded-2xl bg-white/8 px-3 py-2.5 ring-1 ring-white/10">
               <div className="min-w-0 flex-1">
@@ -69,7 +78,7 @@ function NextServiceHero({ event, today }: { event: EventWithSlots; today: strin
 
         <Link
           href={`/events/${event.id}`}
-          className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-white px-5 font-semibold text-navy transition hover:bg-cream active:scale-[0.98]"
+          className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 font-semibold text-navy transition hover:bg-cream active:scale-[0.98] sm:inline-flex sm:w-auto lg:hidden"
         >
           Open lineup <ChevronRight className="size-4" aria-hidden />
         </Link>

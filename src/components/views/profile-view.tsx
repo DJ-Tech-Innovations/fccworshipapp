@@ -7,6 +7,9 @@ import { useSyncExternalStore, useTransition } from "react";
 
 const noopSubscribe = () => () => {};
 import { logout } from "@/app/actions/auth";
+import { removePushSubscriptionAction } from "@/app/actions/push";
+import { RemindersCard } from "@/components/app/reminders-card";
+import { unsubscribe } from "@/lib/push-client";
 import { PageHeader, Panel } from "@/components/app/bits";
 import { useCan, useSessionUser } from "@/components/app/session-context";
 import { RoleBadge } from "@/components/role-badge";
@@ -14,6 +17,13 @@ import { clearLocal } from "@/lib/offline/store";
 import { cn } from "@/lib/utils";
 
 async function clearOfflineData() {
+  // Stop this phone's reminders, so a shared phone doesn't keep getting them.
+  try {
+    const endpoint = await unsubscribe();
+    if (endpoint && navigator.onLine) await removePushSubscriptionAction({ endpoint });
+  } catch {
+    // Signing out must never fail over reminders.
+  }
   clearLocal();
   try {
     if ("caches" in window) {
@@ -74,14 +84,14 @@ export function ProfileView() {
   ].filter((l) => l.show);
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-2xl space-y-4">
       <PageHeader title="Profile" />
       <Panel className="flex items-center gap-4">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-navy text-xl font-bold text-gold">
+        <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-navy text-xl font-bold text-gold">
           {user.name.slice(0, 1).toUpperCase()}
         </span>
-        <div>
-          <p className="text-lg font-semibold">{user.name}</p>
+        <div className="min-w-0">
+          <p className="truncate text-lg font-semibold">{user.name}</p>
           <RoleBadge role={user.role} />
         </div>
       </Panel>
@@ -99,6 +109,8 @@ export function ProfileView() {
           ))}
         </ul>
       </Panel>
+
+      <RemindersCard />
 
       <Panel>
         <h2 className="mb-3 font-semibold">Appearance</h2>
@@ -118,7 +130,9 @@ export function ProfileView() {
       >
         <LogOut className="size-4" aria-hidden /> Sign out
       </button>
-      <p className="text-center text-xs text-muted-foreground">Signing out also clears lineups saved for offline use on this device.</p>
+      <p className="text-center text-xs text-muted-foreground">
+        Signing out also clears lineups saved for offline use and turns off reminders on this device.
+      </p>
     </div>
   );
 }

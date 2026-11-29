@@ -1,7 +1,20 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, KeyRound, Loader2, Music4, PencilLine, Plus, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  CalendarDays,
+  FileUp,
+  KeyRound,
+  Loader2,
+  Music4,
+  PencilLine,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -20,6 +33,7 @@ import { useRoles, useServiceTypes, useSessionUser } from "@/components/app/sess
 import { useRouter } from "next/navigation";
 import { RoleBadge } from "@/components/role-badge";
 import { SongEditorDialog } from "@/components/lineup/song-editor-dialog";
+import { SongImportDialog } from "@/components/admin/song-import-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -145,7 +159,7 @@ function TeamTab() {
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex justify-end max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
         <button
           type="button"
           onClick={() => setEditing({ user: null })}
@@ -161,12 +175,12 @@ function TeamTab() {
           Add people here, or run the seed script (see README).
         </EmptyState>
       ) : (
-        <ul className="space-y-2">
+        <ul className="grid gap-2 lg:grid-cols-2">
           {users.map((u) => (
             <li
               key={u.id}
               className={cn(
-                "flex flex-wrap items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm ring-1 ring-foreground/5",
+                "flex items-center gap-2 rounded-2xl bg-card py-2 pr-2 pl-4 shadow-sm ring-1 ring-foreground/5 sm:gap-3",
                 !u.active && "opacity-60",
               )}
             >
@@ -179,22 +193,23 @@ function TeamTab() {
                   {!u.hasPin && <span className="text-xs font-medium text-warning">No PIN set</span>}
                 </div>
               </div>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
+              <label className="flex min-h-11 shrink-0 items-center gap-2 text-sm">
                 <Switch
                   checked={u.active}
                   disabled={busyId === u.id || u.id === me.id}
                   onCheckedChange={(v) => toggleActive(u, v)}
                   aria-label={`${u.name} active`}
                 />
-                {u.active ? "Active" : "Inactive"}
+                <span className="max-sm:sr-only">{u.active ? "Active" : "Inactive"}</span>
               </label>
               <button
                 type="button"
                 onClick={() => setEditing({ user: u })}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold hover:bg-muted"
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold hover:bg-muted sm:px-3"
                 aria-label={`Edit ${u.name} or reset PIN`}
               >
-                <KeyRound className="size-4" aria-hidden /> Edit / reset PIN
+                <KeyRound className="size-4" aria-hidden />
+                <span className="max-sm:hidden">Edit / reset PIN</span>
               </button>
             </li>
           ))}
@@ -211,6 +226,7 @@ function SongsTab() {
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<{ song: Song; isNew: boolean } | null>(null);
   const [deleting, setDeleting] = useState<Song | null>(null);
+  const [importing, setImporting] = useState(false);
   const [pending, start] = useTransition();
   const shown = songs.filter(
     (s) => !q || s.title.toLowerCase().includes(q.toLowerCase()) || s.artist.toLowerCase().includes(q.toLowerCase()),
@@ -218,8 +234,8 @@ function SongsTab() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-52 flex-1">
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <div className="relative col-span-2 sm:min-w-52 sm:flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             type="search"
@@ -235,9 +251,16 @@ function SongsTab() {
           onClick={() =>
             setEditing({ song: { title: "", artist: "", defaultKey: "", chordsUrl: "", lyrics: "", chordpro: "" }, isNew: true })
           }
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
         >
           <Plus className="size-4" aria-hidden /> Add song
+        </button>
+        <button
+          type="button"
+          onClick={() => setImporting(true)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border bg-card px-4 text-sm font-semibold hover:bg-muted"
+        >
+          <FileUp className="size-4" aria-hidden /> Import
         </button>
       </div>
       {isPending ? (
@@ -245,7 +268,7 @@ function SongsTab() {
       ) : shown.length === 0 ? (
         <EmptyState icon={Music4} title="No songs found" />
       ) : (
-        <ul className="divide-y rounded-2xl bg-card shadow-sm ring-1 ring-foreground/5">
+        <ul className="divide-y rounded-2xl bg-card shadow-sm ring-1 ring-foreground/5 lg:grid lg:grid-cols-2 lg:divide-y-0 lg:[&>li]:border-b">
           {shown.map((s) => (
             <li key={s.title} className="flex items-center gap-3 px-4 py-2">
               <div className="min-w-0 flex-1">
@@ -276,6 +299,7 @@ function SongsTab() {
           ))}
         </ul>
       )}
+      <SongImportDialog open={importing} onOpenChange={setImporting} />
       {editing && <SongEditorDialog open onOpenChange={(o) => !o && setEditing(null)} song={editing.song} titleEditable={editing.isNew} />}
       <AlertDialog open={Boolean(deleting)} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent className="rounded-3xl">
@@ -450,7 +474,7 @@ function RolesTab() {
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex justify-end max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
         <button
           type="button"
           onClick={() => setEditing({ role: null })}
@@ -459,7 +483,7 @@ function RolesTab() {
           <Plus className="size-4" aria-hidden /> New role
         </button>
       </div>
-      <ul className="space-y-2">
+      <ul className="grid gap-2 lg:grid-cols-2">
         {roles.map((r) => {
           const count = users.filter((u) => u.role === r.id).length;
           const builtIn = (BUILT_IN_ROLES as readonly string[]).includes(r.id);
@@ -628,7 +652,7 @@ function ServiceTypesTab() {
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex justify-end max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
         <button
           type="button"
           onClick={() => setEditing({ type: null })}
@@ -637,7 +661,7 @@ function ServiceTypesTab() {
           <Plus className="size-4" aria-hidden /> New service type
         </button>
       </div>
-      <ul className="space-y-2">
+      <ul className="grid gap-2 lg:grid-cols-2">
         {types.map((t) => {
           const count = (data?.events ?? []).filter((e) => e.eventType === t.label).length;
           const builtIn = BUILT_IN_TYPE_LABELS.includes(t.label);
@@ -714,26 +738,30 @@ export function AdminView() {
   return (
     <div>
       <PageHeader title="Admin" subtitle="Manage the team, roles, service types and the song library" />
-      <div role="tablist" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-[36rem] sm:grid-cols-4">
+      <div role="tablist" className="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-[36rem]">
         {(
           [
-            ["team", "Team", Users],
-            ["roles", "Roles", ShieldCheck],
-            ["types", "Service types", CalendarDays],
-            ["songs", "Songs", Music4],
+            ["team", "Team", "Team", Users],
+            ["roles", "Roles", "Roles", ShieldCheck],
+            ["types", "Service types", "Types", CalendarDays],
+            ["songs", "Songs", "Songs", Music4],
           ] as const
-        ).map(([id, label, Icon]) => (
+        ).map(([id, label, short, Icon]) => (
           <button
             key={id}
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={cn(
-              "flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-muted-foreground",
+              "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold text-muted-foreground sm:min-h-11 sm:flex-row sm:gap-1.5 sm:text-sm",
               tab === id && "bg-card text-foreground shadow-sm",
             )}
           >
-            <Icon className="size-4" aria-hidden /> {label}
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className="max-w-full truncate sm:hidden" aria-hidden>
+              {short}
+            </span>
+            <span className="max-sm:sr-only">{label}</span>
           </button>
         ))}
       </div>

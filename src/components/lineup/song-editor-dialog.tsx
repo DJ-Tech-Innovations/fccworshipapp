@@ -116,7 +116,7 @@ function SongForm({ song, titleEditable, onDone }: { song: Song; titleEditable: 
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 max-sm:[&>button]:flex-1">
         <button type="button" onClick={onDone} className="min-h-11 rounded-xl px-4 font-semibold hover:bg-muted">
           Cancel
         </button>

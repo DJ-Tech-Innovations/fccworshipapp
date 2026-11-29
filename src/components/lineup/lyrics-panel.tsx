@@ -82,11 +82,11 @@ function SlotLyrics({ slot, song, eventId, locked }: { slot: LineupSlot; song?: 
               </button>
             )}
           </div>
-          <ol className="mt-4 grid gap-3 md:grid-cols-2">
+          <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             {slides.map((text, i) => (
               <li key={i} className="group relative rounded-2xl bg-navy p-5 pr-14 text-white dark:bg-secondary">
                 <span className="absolute top-3 left-4 text-[11px] font-semibold text-gold">Slide {i + 1}</span>
-                <p className="mt-4 text-xl leading-relaxed font-medium whitespace-pre-line md:text-2xl">{text}</p>
+                <p className="mt-4 text-lg leading-relaxed font-medium break-words whitespace-pre-line sm:text-xl">{text}</p>
                 <button
                   type="button"
                   onClick={() => copy(text, `Slide ${i + 1}`)}

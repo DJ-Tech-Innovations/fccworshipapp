@@ -142,6 +142,14 @@ export const songSchema = z.object({
   chordpro: z.string().max(40000).default(""),
 });
 
+/** Rows per import request; the browser splits bigger files (and stays under the 1 MB request limit). */
+export const IMPORT_CHUNK_MAX = 500;
+
+export const importSongsSchema = z.object({
+  songs: z.array(songSchema).min(1, "No songs to import").max(IMPORT_CHUNK_MAX),
+  updateExisting: z.boolean(),
+});
+
 export const addUserSchema = z.object({
   name: shortText(80).min(2, "Name is required"),
   role: roleIdSchema,

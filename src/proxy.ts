@@ -6,7 +6,8 @@ import { type NextRequest, NextResponse } from "next/server";
  * the data access layer for every page, action and API route.
  */
 const SESSION_COOKIE = "pw_session";
-const PUBLIC_PREFIXES = ["/login", "/offline"];
+// /api/cron is called by Vercel's scheduler (no session); it checks CRON_SECRET itself.
+const PUBLIC_PREFIXES = ["/login", "/offline", "/api/cron"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -24,7 +25,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except static assets, the service worker, manifest and icons.
-    "/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/|icon.png|apple-touch-icon.png|robots.txt).*)",
+    // Everything except static assets, the service worker, manifest, icons and the logo.
+    "/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/|brand/|icon.png|apple-touch-icon.png|robots.txt).*)",
   ],
 };

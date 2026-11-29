@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   outputFileTracingRoot: path.join(__dirname),
-  serverExternalPackages: ["googleapis", "bcryptjs"],
+  serverExternalPackages: ["googleapis", "bcryptjs", "web-push"],
   turbopack: {
     root: path.join(__dirname),
     rules: {

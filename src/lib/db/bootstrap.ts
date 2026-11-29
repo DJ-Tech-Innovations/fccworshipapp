@@ -47,6 +47,15 @@ export async function ensureBootstrapped(): Promise<void> {
       ),
     );
   }
+  if (created.includes(TABS.songImport)) {
+    try {
+      // Imported lazily: both modules depend on this one.
+      const [{ setupSongImportTab }, { getKeyOptions }] = await Promise.all([import("./songs"), import("./cache")]);
+      await setupSongImportTab(await getKeyOptions());
+    } catch (err) {
+      console.warn("[songs] couldn't add the Key dropdown to the Song Import tab:", err instanceof Error ? err.message : err);
+    }
+  }
   if (!created.includes(TABS.songs)) return;
 
   const tables = await readTables([TABS.lineup]);

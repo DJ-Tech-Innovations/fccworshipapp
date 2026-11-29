@@ -6,6 +6,7 @@ import { type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
 import { useSync, useSyncState } from "@/hooks/queries";
 import { getSnapshot, loadLocal } from "@/lib/offline/store";
+import { LogoLoader } from "@/components/app/logo-loader";
 
 /**
  * Loads this device's saved lineups on start, then syncs automatically
@@ -39,6 +40,9 @@ export function SyncBootstrap({ children }: { children: ReactNode }) {
   }, [qc, sync]);
 
   if (!loaded || hasData) return children;
+
+  // First download on this device: show the launch screen while it runs.
+  if (syncing) return <LogoLoader message="Downloading the lineups…" />;
 
   return (
     <div className="mx-auto flex max-w-md flex-col items-center rounded-3xl bg-card px-6 py-12 text-center shadow-sm ring-1 ring-foreground/5">

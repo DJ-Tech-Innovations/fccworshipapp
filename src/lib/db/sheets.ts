@@ -119,8 +119,11 @@ const APP_TABS: { title: string; headers: readonly string[]; hidden: boolean }[]
   { title: TABS.roles, headers: HEADERS.roles, hidden: true },
   { title: TABS.serviceTypes, headers: HEADERS.serviceTypes, hidden: true },
   { title: TABS.loginThrottle, headers: HEADERS.loginThrottle, hidden: true },
+  { title: TABS.pushSubscriptions, headers: HEADERS.pushSubscriptions, hidden: true },
+  { title: TABS.reminderLog, headers: HEADERS.reminderLog, hidden: true },
   { title: TABS.users, headers: HEADERS.users, hidden: false },
   { title: TABS.availability, headers: HEADERS.availability, hidden: false },
+  { title: TABS.songImport, headers: HEADERS.songImport, hidden: false },
 ];
 
 let ensured = false;

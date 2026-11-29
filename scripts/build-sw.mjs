@@ -17,6 +17,7 @@ const precache = [
   "/icons/icon-512.png",
   "/icons/maskable-192.png",
   "/apple-touch-icon.png",
+  "/brand/logo.svg",
 ].map((url) => ({ url, revision }));
 
 await build({

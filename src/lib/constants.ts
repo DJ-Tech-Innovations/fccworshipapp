@@ -1,4 +1,8 @@
 export const APP_NAME = "P&W Lineup";
+/** Shown on the loading screen. */
+export const CHURCH_NAME = "FCC Bugayong";
+/** The church logo. Replace public/brand/logo.svg (or point this at a .png) to change it. */
+export const LOGO_SRC = "/brand/logo.svg";
 export const TIMEZONE = "Asia/Manila";
 
 /** The standard slots, used as defaults for the built-in service types. */

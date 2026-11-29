@@ -47,7 +47,7 @@ export function AvailabilityPicker({
             aria-checked={active}
             onClick={() => choose(value)}
             className={cn(
-              "flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold ring-1 ring-border transition active:scale-[0.98]",
+              "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs leading-tight font-semibold ring-1 ring-border transition active:scale-[0.98] min-[400px]:min-h-11 min-[400px]:flex-row min-[400px]:gap-1.5 min-[400px]:px-2 min-[400px]:text-sm",
               active ? on : "bg-background hover:bg-muted",
             )}
           >

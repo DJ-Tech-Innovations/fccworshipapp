@@ -17,6 +17,13 @@ const serverSchema = z.object({
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: optional(z.string().min(100)),
   SESSION_PASSWORD: z.string().min(32, "SESSION_PASSWORD must be at least 32 characters"),
   APP_URL: z.string().url().optional(),
+  /** Phone reminders (Web Push). Generate with: npx web-push generate-vapid-keys */
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: optional(z.string().min(40)),
+  VAPID_PRIVATE_KEY: optional(z.string().min(20)),
+  /** Contact for push services: "mailto:you@example.com" or the app's https URL. Defaults to APP_URL. */
+  VAPID_SUBJECT: optional(z.string().regex(/^(mailto:|https:\/\/)/, 'must start with "mailto:" or "https://"')),
+  /** Vercel sends "Authorization: Bearer <CRON_SECRET>" to scheduled jobs. */
+  CRON_SECRET: optional(z.string().min(16)),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;

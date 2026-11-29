@@ -50,9 +50,18 @@ export function raw(table: Table, row: TableRow, name: string): Cell {
   return i === undefined ? undefined : row.cells[i];
 }
 
+/** Formula errors Sheets shows instead of a value (e.g. a reference to deleted rows). */
+const SHEET_ERROR_RE = /^#(REF!|N\/A|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|ERROR!|SPILL!|CALC!|LOADING\.\.\.)$/i;
+
+export function isSheetError(v: Cell): boolean {
+  return typeof v === "string" && SHEET_ERROR_RE.test(v.trim());
+}
+
+/** A cell as trimmed text. Formula errors read as empty, so "#REF!" never reaches the app. */
 export function str(table: Table, row: TableRow, name: string): string {
   const v = raw(table, row, name);
-  return v === null || v === undefined ? "" : String(v).trim();
+  if (v === null || v === undefined || isSheetError(v)) return "";
+  return String(v).trim();
 }
 
 export function num(table: Table, row: TableRow, name: string): number {

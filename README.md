@@ -61,7 +61,7 @@ src/
 │  │  ├─ availability/          Per-event availability + team summary
 │  │  ├─ songs/                 Song history (count, dates) + library
 │  │  ├─ profile/               Theme, sign out
-│  │  └─ admin/                 Users (add, deactivate, reset PIN) + song library
+│  │  └─ admin/                 Users (add, deactivate, reset PIN) + song library (+ bulk import)
 │  ├─ actions/                  Server Actions: auth, lineup, team, admin
 │  └─ api/                      Route Handlers: events, songs, keys, availability,
 │                               refresh (Sync), admin/users
@@ -96,6 +96,37 @@ google-apps-script/  Code.gs + appsscript.json — paste into the sheet (Extensi
 scripts/  build-sw.mjs · generate-icons.mjs · seed-users.ts · users.example.json
 tests/    formula, cell map, block append, offline outbox, music/ChordPro, time (Vitest)
 ```
+
+### Bulk song import
+
+**Admin → Songs → Import** adds many songs at once, from either:
+
+- **An Excel (.xlsx) or CSV file.** The first sheet is used, and the first row must be the headings. **Template** downloads a CSV with the right headings.
+- **The "Song Import" tab** in the spreadsheet (the app creates it automatically). Paste rows under the headings, then press **Import from tab**. Imported rows are cleared. Rows that couldn't be imported stay, with the reason in `import_status`.
+
+The columns are the same as the song library: `title`, `artist`, `default_key`, `chords_url`, `lyrics`, `chordpro`. Friendly headings like "Song Title", "Key" or "Link" also work. Only the title is required. Defaults:
+
+- A new song with no artist or key gets the most recent artist and the most used key from past lineups.
+- Keys are matched to the sheet's Key list (`bb` → `Bb`).
+- For songs already in the library (same title, any case), filled-in cells replace the library's values and blank cells keep them. Turn off **Update songs already in the library** to skip them instead.
+- Repeated titles in one file are combined into one song.
+
+### Phone reminders
+
+Members get a phone notification **the evening before (7:00 PM)** and **the morning of (6:00 AM)** each service. It shows the service, the worship leader and the first songs, and tapping it opens the lineup. Nobody gets a reminder for a service they marked **Can't make it**.
+
+- Each person turns reminders on in **Profile → Service reminders** (the phone asks for permission once). Signing out turns them off on that phone.
+- **iPhone:** works only after **Share → Add to Home Screen** and opening the app from there (iOS 16.4+). Android and computers work in the browser.
+- Phones are stored in the hidden **PushSubscriptions** tab; sent reminders in **ReminderLog** (so a retried run never sends twice).
+
+**Setup (once):**
+
+1. `npx web-push generate-vapid-keys`, then set in Vercel → Settings → Environment Variables:
+   `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (your app URL, e.g. `https://your-app.vercel.app`) and `CRON_SECRET` (`openssl rand -hex 24`).
+2. Redeploy. The two schedules in `vercel.json` (`0 11 * * *` and `0 22 * * *` UTC = 7 PM and 6 AM Manila) run `/api/cron/reminders`. On the Hobby plan a job may run up to an hour late.
+3. On your phone: Profile → turn on **Service reminders** → **Send a test notification**.
+
+Reminders only work in the deployed (production) app, because the service worker isn't registered by `npm run dev`.
 
 ## 3. Roles and permissions
 

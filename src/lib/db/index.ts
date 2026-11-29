@@ -100,7 +100,8 @@ export function refreshAll(): void {
 export { saveSlots, setWorshipLeader, setEventStatus, setSlidesReady } from "./lineup-writes";
 export { createEvents, duplicateLineup } from "./events-create";
 export type { CreateEventsResult } from "./events-create";
-export { upsertSong, addMissingSongs, deleteSong } from "./songs";
+export { upsertSong, addMissingSongs, deleteSong, importSongs, importSongsFromTab, syncSongLibrary } from "./songs";
+export type { ImportSummary, LibrarySyncResult, TabImportResult } from "./songs";
 export { upsertRole, deleteRole } from "./roles";
 export { upsertServiceType, deleteServiceType } from "./service-types";
 export { updateEventSlots } from "./slot-structure";
@@ -112,3 +113,4 @@ export async function updateSlot(eventId: string, patch: SlotPatch, submittedBy:
 }
 
 export { setEventStatus as publishEvent } from "./lineup-writes";
+export { listSubscriptions, saveSubscription, removeSubscriptions, sentReminderKeys, logReminders } from "./push";

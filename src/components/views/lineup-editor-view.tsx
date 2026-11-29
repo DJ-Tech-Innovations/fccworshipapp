@@ -169,11 +169,11 @@ function LineupEditor({ id }: { id: string }) {
           <EventTypeBadge type={event.eventType} />
           <StatusBadge status={event.status} />
         </div>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">Edit: {event.title}</h1>
+        <h1 className="mt-1 text-xl font-bold tracking-tight text-balance break-words sm:text-2xl">Edit: {event.title}</h1>
         <p className="text-muted-foreground">{formatLongDate(event.date, true)}</p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <label className="block text-sm font-medium">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
+          <label className="col-span-2 block text-sm font-medium md:col-span-1">
             Worship Leader
             <Input
               list="wl-names"
@@ -191,16 +191,19 @@ function LineupEditor({ id }: { id: string }) {
           <button
             type="button"
             onClick={() => setCopyOpen(true)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-muted sm:px-4"
           >
-            <Copy className="size-4" aria-hidden /> Copy from another service
+            <Copy className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">
+              Copy<span className="max-sm:hidden"> from another service</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setSlotsOpen(true)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-muted sm:px-4"
           >
-            <ListOrdered className="size-4" aria-hidden /> Edit slots
+            <ListOrdered className="size-4 shrink-0" aria-hidden /> Edit slots
           </button>
         </div>
       </Panel>
@@ -221,7 +224,7 @@ function LineupEditor({ id }: { id: string }) {
         </div>
       )}
 
-      <ol className="space-y-4">
+      <ol className="grid gap-4 xl:grid-cols-2 xl:items-start">
         {event.slots.map((slot) => {
           const v = form[slot.slotOrder];
           if (!v) return null;
@@ -330,15 +333,20 @@ function LineupEditor({ id }: { id: string }) {
       </datalist>
 
       {/* Sticky action bar */}
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 border-t bg-background/95 px-4 py-3 shadow-[0_-4px_12px_rgb(0_0_0/0.06)] backdrop-blur md:sticky md:bottom-0 md:z-30 md:-mx-8 md:px-8 md:shadow-none">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
-          {dirty && <span className="mr-auto text-sm text-muted-foreground">Unsaved changes</span>}
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 border-t bg-background/95 py-3 px-safe shadow-[0_-4px_12px_rgb(0_0_0/0.06)] backdrop-blur md:sticky md:bottom-0 md:z-30 md:-mx-6 md:px-6 md:shadow-none lg:-mx-8 lg:px-8">
+        <div className="mx-auto flex max-w-5xl items-center justify-end gap-2 max-sm:[&>button]:flex-1">
+          {dirty && (
+            <span className="mr-auto flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:sr-only">
+              <span className="size-2 rounded-full bg-gold" aria-hidden /> Unsaved changes
+            </span>
+          )}
           <button
             type="button"
             disabled={!dirty && event.status === "published"}
             onClick={() => save(false)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 font-semibold hover:bg-muted disabled:opacity-50"
+            className="relative inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 font-semibold hover:bg-muted disabled:opacity-50 sm:min-h-11"
           >
+            {dirty && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-gold sm:hidden" aria-hidden />}
             <Save className="size-4" aria-hidden />
             {event.status === "published" ? "Save changes" : "Save draft"}
           </button>
@@ -346,7 +354,7 @@ function LineupEditor({ id }: { id: string }) {
             <button
               type="button"
               onClick={() => save(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gold px-4 font-semibold text-gold-foreground disabled:opacity-50"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gold px-4 font-semibold text-gold-foreground disabled:opacity-50 sm:min-h-11"
             >
               <Send className="size-4" aria-hidden /> Save &amp; publish
             </button>
