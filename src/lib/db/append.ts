@@ -1,0 +1,326 @@
+import type { sheets_v4 } from "googleapis";
+import { type EventType, MONTH_NAMES, SLOT_FIELDS, SLOT_NAMES, type SlotField } from "../constants";
+import { formatHeaderDate, monthBannerLabel, nowManilaIso, parseIsoDate, sundayOrdinal } from "../time";
+import { defaultMirrorFormula, retargetFormula } from "./formula";
+import { BLOCK, SONG_LINEUP_FIELD_COLUMN, TABS } from "./schema";
+
+/**
+ * Pure planning for appending new service blocks. Given a snapshot of the
+ * sheet layout, produces ONE list of batchUpdate requests that:
+ *   1. grows the grids if needed,
+ *   2. adds a gold month banner when the month isn't on "Song Lineup" yet,
+ *   3. pastes the format (incl. Key dropdown validation) of an existing block
+ *      and fills in the header + slot labels,
+ *   4. appends the matching "Events" row and six "Lineup" rows whose formulas
+ *      follow the existing pattern and point at the new cells.
+ */
+
+export const HEADER_SEPARATOR = "  •  ";
+
+export interface NewEventInput {
+  date: string;
+  eventType: EventType;
+  /** Special: the service name. Sunday: optional occasion, e.g. "Palm Sunday". */
+  title?: string;
+}
+
+export interface NewEventSpec {
+  id: string;
+  date: string;
+  eventType: EventType;
+  title: string;
+  headerText: string;
+  slotIds: string[];
+}
+
+/** Title (Events.title) and block header text for a new event. */
+export function describeEvent(input: NewEventInput): { title: string; headerText: string } {
+  const dateText = formatHeaderDate(input.date);
+  const extra = input.title?.trim();
+  switch (input.eventType) {
+    case "Sunday Service": {
+      const n = sundayOrdinal(input.date);
+      return {
+        // Matches the seeded data: an occasion replaces the title ("Palm Sunday").
+        title: extra || `Sunday ${n}`,
+        headerText: [`SUNDAY ${n}`, dateText, ...(extra ? [extra] : [])].join(HEADER_SEPARATOR),
+      };
+    }
+    case "Sambang Gabi": {
+      const night = parseIsoDate(input.date).day - 13;
+      return {
+        title: `Sambang Gabi Night ${night}`,
+        headerText: [`SAMBANG GABI NIGHT ${night}`, dateText].join(HEADER_SEPARATOR),
+      };
+    }
+    case "Special": {
+      const name = extra || "Special Service";
+      return { title: name, headerText: [name.toUpperCase(), dateText].join(HEADER_SEPARATOR) };
+    }
+  }
+}
+
+export type MonthStyle = "number" | "name";
+
+export interface AppendContext {
+  songLineup: {
+    sheetId: number;
+    rowCount: number;
+    /** Last non-empty row (1-based) — may be a footer below the last block. */
+    lastUsedRow: number;
+    /** Last slot row of the last existing block (1-based). */
+    lastBlockEndRow: number;
+    existingBanners: string[];
+    /** Header row of an existing block to copy formatting from (1-based). */
+    templateHeaderRow: number;
+    /** An existing month banner row to copy formatting from, if any. */
+    templateBannerRow: number | null;
+    /** Rows between a banner and the first block header after it. */
+    bannerGap: number;
+    /** Pixel heights: [banner, ...gap rows] and [header, 6 slots, spacer]. */
+    bannerHeights: (number | null)[];
+    blockHeights: (number | null)[];
+  };
+  events: {
+    sheetId: number;
+    rowCount: number;
+    lastRow: number;
+    headers: string[];
+    leaderTemplate: string | null;
+    monthStyle: MonthStyle;
+  };
+  lineup: {
+    sheetId: number;
+    rowCount: number;
+    lastRow: number;
+    headers: string[];
+    fieldTemplates: Partial<Record<SlotField, string>>;
+    monthStyle: MonthStyle;
+  };
+}
+
+export interface Placement {
+  eventId: string;
+  headerRow: number;
+  slotRows: number[];
+  eventsRow: number;
+  lineupRows: number[];
+}
+
+export interface AppendPlan {
+  requests: sheets_v4.Schema$Request[];
+  placements: Placement[];
+  bannersAdded: string[];
+}
+
+type CellData = sheets_v4.Schema$CellData;
+const text = (v: string): CellData => ({ userEnteredValue: { stringValue: v } });
+const number = (v: number): CellData => ({ userEnteredValue: { numberValue: v } });
+const formula = (v: string): CellData => ({ userEnteredValue: { formulaValue: v } });
+const blank: CellData = {};
+const bool = (v: boolean): CellData => ({ userEnteredValue: { boolValue: v } });
+
+function gridRange(sheetId: number, row1: number, rows: number, colStart = 0, colEnd: number = BLOCK.width) {
+  return { sheetId, startRowIndex: row1 - 1, endRowIndex: row1 - 1 + rows, startColumnIndex: colStart, endColumnIndex: colEnd };
+}
+
+function monthCell(date: string, style: MonthStyle): CellData {
+  const { month } = parseIsoDate(date);
+  return style === "number" ? number(month) : text(MONTH_NAMES[month - 1]);
+}
+
+function heightRequests(sheetId: number, startRow1: number, heights: (number | null)[]): sheets_v4.Schema$Request[] {
+  return heights.flatMap((px, i) =>
+    px
+      ? [
+          {
+            updateDimensionProperties: {
+              range: { sheetId, dimension: "ROWS", startIndex: startRow1 - 1 + i, endIndex: startRow1 + i },
+              properties: { pixelSize: px },
+              fields: "pixelSize",
+            },
+          },
+        ]
+      : [],
+  );
+}
+
+function growRequest(sheetId: number, rowCount: number, neededLastRow: number): sheets_v4.Schema$Request[] {
+  if (neededLastRow <= rowCount) return [];
+  return [{ appendDimension: { sheetId, dimension: "ROWS", length: neededLastRow - rowCount + 20 } }];
+}
+
+export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now: string = nowManilaIso()): AppendPlan {
+  const sl = ctx.songLineup;
+  const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+  const blockRows = 1 + BLOCK.slotCount + 1; // header + slots + spacer
+  const banners = new Set(sl.existingBanners);
+  const bannersAdded: string[] = [];
+
+  const formatReqs: sheets_v4.Schema$Request[] = [];
+  const valueReqs: sheets_v4.Schema$Request[] = [];
+  const placements: Placement[] = [];
+
+  // Start right after the spacer that follows the last block. Anything below
+  // that (the "Salamat po!" footer) is pushed down by inserting rows.
+  const start = sl.lastBlockEndRow + 2;
+  let cursor = start;
+  let eventsRow = ctx.events.lastRow + 1;
+  let lineupRow = ctx.lineup.lastRow + 1;
+
+  const eventsRowsData: sheets_v4.Schema$RowData[] = [];
+  const lineupRowsData: sheets_v4.Schema$RowData[] = [];
+
+  for (const ev of sorted) {
+    if (ev.slotIds.length !== BLOCK.slotCount) throw new Error("Each event needs exactly 6 slot ids");
+    const label = monthBannerLabel(ev.date);
+    if (!banners.has(label) && sl.templateBannerRow) {
+      const bannerRows = 1 + sl.bannerGap;
+      formatReqs.push(
+        {
+          copyPaste: {
+            source: gridRange(sl.sheetId, sl.templateBannerRow, bannerRows),
+            destination: gridRange(sl.sheetId, cursor, bannerRows),
+            pasteType: "PASTE_FORMAT",
+          },
+        },
+        { unmergeCells: { range: gridRange(sl.sheetId, cursor, 1) } },
+        { mergeCells: { range: gridRange(sl.sheetId, cursor, 1), mergeType: "MERGE_ALL" } },
+        ...heightRequests(sl.sheetId, cursor, sl.bannerHeights),
+      );
+      valueReqs.push({
+        updateCells: {
+          start: { sheetId: sl.sheetId, rowIndex: cursor - 1, columnIndex: 0 },
+          rows: [{ values: [text(label)] }],
+          fields: "userEnteredValue",
+        },
+      });
+      banners.add(label);
+      bannersAdded.push(label);
+      cursor += bannerRows;
+    }
+
+    const headerRow = cursor;
+    const slotRows = Array.from({ length: BLOCK.slotCount }, (_, i) => headerRow + 1 + i);
+    formatReqs.push(
+      {
+        copyPaste: {
+          source: gridRange(sl.sheetId, sl.templateHeaderRow, blockRows),
+          destination: gridRange(sl.sheetId, headerRow, blockRows),
+          pasteType: "PASTE_FORMAT",
+        },
+      },
+      { unmergeCells: { range: gridRange(sl.sheetId, headerRow, 1) } },
+      {
+        mergeCells: {
+          range: gridRange(sl.sheetId, headerRow, 1, BLOCK.titleMerge.start, BLOCK.titleMerge.end),
+          mergeType: "MERGE_ALL",
+        },
+      },
+      {
+        mergeCells: {
+          range: gridRange(sl.sheetId, headerRow, 1, BLOCK.leaderInputMerge.start, BLOCK.leaderInputMerge.end),
+          mergeType: "MERGE_ALL",
+        },
+      },
+      ...heightRequests(sl.sheetId, headerRow, sl.blockHeights),
+    );
+    valueReqs.push({
+      updateCells: {
+        start: { sheetId: sl.sheetId, rowIndex: headerRow - 1, columnIndex: 0 },
+        rows: [
+          { values: [text(ev.headerText), blank, blank, blank, text(BLOCK.leaderLabel)] },
+          ...SLOT_NAMES.map((name) => ({ values: [text(name)] })),
+        ],
+        fields: "userEnteredValue",
+      },
+    });
+
+    const { year } = parseIsoDate(ev.date);
+    const leaderTarget = { col: BLOCK.leaderInputMerge.start, row: headerRow };
+    const leaderFormula = ctx.events.leaderTemplate
+      ? retargetFormula(ctx.events.leaderTemplate, TABS.songLineup, leaderTarget)
+      : defaultMirrorFormula(TABS.songLineup, leaderTarget);
+    const eventRecord: Record<string, CellData> = {
+      id: text(ev.id),
+      date: text(ev.date),
+      year: number(year),
+      month: monthCell(ev.date, ctx.events.monthStyle),
+      event_type: text(ev.eventType),
+      title: text(ev.title),
+      worship_leader: formula(leaderFormula),
+      status: text("draft"),
+      updated_at: text(now),
+    };
+    eventsRowsData.push({ values: ctx.events.headers.map((h) => eventRecord[h] ?? blank) });
+
+    const lineupRows: number[] = [];
+    SLOT_NAMES.forEach((slot, i) => {
+      const record: Record<string, CellData> = {
+        id: text(ev.slotIds[i]),
+        event_id: text(ev.id),
+        date: text(ev.date),
+        year: number(year),
+        month: monthCell(ev.date, ctx.lineup.monthStyle),
+        event_type: text(ev.eventType),
+        event_title: text(ev.title),
+        slot_order: number(i + 1),
+        slot: text(slot),
+        slides_ready: bool(false),
+        updated_at: text(now),
+      };
+      for (const field of SLOT_FIELDS) {
+        const target = { col: SONG_LINEUP_FIELD_COLUMN[field], row: slotRows[i] };
+        const template = ctx.lineup.fieldTemplates[field];
+        record[field] = formula(
+          template ? retargetFormula(template, TABS.songLineup, target) : defaultMirrorFormula(TABS.songLineup, target),
+        );
+      }
+      lineupRowsData.push({ values: ctx.lineup.headers.map((h) => record[h] ?? blank) });
+      lineupRows.push(lineupRow + i);
+    });
+
+    placements.push({ eventId: ev.id, headerRow, slotRows, eventsRow, lineupRows });
+    eventsRow += 1;
+    lineupRow += BLOCK.slotCount;
+    cursor += blockRows;
+  }
+
+  if (placements.length === 0) return { requests: [], placements, bannersAdded };
+
+  const addedRows = cursor - start;
+  const hasTrailingContent = sl.lastUsedRow >= start;
+  const songLineupRoom: sheets_v4.Schema$Request[] = hasTrailingContent
+    ? [
+        {
+          insertDimension: {
+            range: { sheetId: sl.sheetId, dimension: "ROWS", startIndex: start - 1, endIndex: start - 1 + addedRows },
+            inheritFromBefore: false,
+          },
+        },
+      ]
+    : growRequest(sl.sheetId, sl.rowCount, cursor);
+
+  const requests: sheets_v4.Schema$Request[] = [
+    ...songLineupRoom,
+    ...growRequest(ctx.events.sheetId, ctx.events.rowCount, eventsRow - 1),
+    ...growRequest(ctx.lineup.sheetId, ctx.lineup.rowCount, lineupRow - 1),
+    ...formatReqs,
+    ...valueReqs,
+    {
+      updateCells: {
+        start: { sheetId: ctx.events.sheetId, rowIndex: ctx.events.lastRow, columnIndex: 0 },
+        rows: eventsRowsData,
+        fields: "userEnteredValue",
+      },
+    },
+    {
+      updateCells: {
+        start: { sheetId: ctx.lineup.sheetId, rowIndex: ctx.lineup.lastRow, columnIndex: 0 },
+        rows: lineupRowsData,
+        fields: "userEnteredValue",
+      },
+    },
+  ];
+  return { requests, placements, bannersAdded };
+}

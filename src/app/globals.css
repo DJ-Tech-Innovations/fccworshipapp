@@ -1,26 +1,206 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
+  --color-gold-text: var(--gold-text);
+  --color-cream: var(--cream);
+  --color-cream-foreground: var(--cream-foreground);
+  --color-navy: var(--navy);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-role-wl: var(--role-wl);
+  --color-role-wl-foreground: var(--role-wl-foreground);
+  --color-role-musician: var(--role-musician);
+  --color-role-musician-foreground: var(--role-musician-foreground);
+  --color-role-media: var(--role-media);
+  --color-role-media-foreground: var(--role-media-foreground);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/*
+ * P&W Lineup palette — matches the spreadsheet:
+ * navy #1F3A5F (primary), gold #C9A227 (accent), cream #FFF7D6 (highlight).
+ * Gold is used as a fill with navy text (5:1); gold *text* uses --gold-text.
+ */
+:root {
+  --navy: #1f3a5f;
+  --background: #f6f5f1;
+  --foreground: #142235;
+  --card: #ffffff;
+  --card-foreground: #142235;
+  --popover: #ffffff;
+  --popover-foreground: #142235;
+  --primary: #1f3a5f;
+  --primary-foreground: #ffffff;
+  --secondary: #ebeef3;
+  --secondary-foreground: #1f3a5f;
+  --muted: #eeede8;
+  --muted-foreground: #565f6b;
+  --accent: #fff7d6;
+  --accent-foreground: #3d3205;
+  --destructive: #b42318;
+  --border: #e2e0d8;
+  --input: #d6d4cc;
+  --ring: #c9a227;
+  --gold: #c9a227;
+  --gold-foreground: #1f2a10;
+  --gold-text: #7d630a;
+  --cream: #fff7d6;
+  --cream-foreground: #3d3205;
+  --success: #1b7a45;
+  --warning: #9a5b00;
+  --role-wl: #fff1c2;
+  --role-wl-foreground: #6b5306;
+  --role-musician: #dcebfb;
+  --role-musician-foreground: #174a7c;
+  --role-media: #ede4fb;
+  --role-media-foreground: #553090;
+  --chart-1: #1f3a5f;
+  --chart-2: #c9a227;
+  --chart-3: #4b7bb3;
+  --chart-4: #8a6d0b;
+  --chart-5: #7f8a99;
+  --radius: 0.75rem;
+  --sidebar: #1f3a5f;
+  --sidebar-foreground: #f1f4f8;
+  --sidebar-primary: #c9a227;
+  --sidebar-primary-foreground: #1f2a10;
+  --sidebar-accent: #2a4a74;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2c4a70;
+  --sidebar-ring: #c9a227;
+}
+
+.dark {
+  --navy: #1f3a5f;
+  --background: #0c1522;
+  --foreground: #e8edf4;
+  --card: #142134;
+  --card-foreground: #e8edf4;
+  --popover: #18273d;
+  --popover-foreground: #e8edf4;
+  --primary: #d9b740;
+  --primary-foreground: #1a1405;
+  --secondary: #1e3150;
+  --secondary-foreground: #e8edf4;
+  --muted: #1a2a41;
+  --muted-foreground: #a3afbf;
+  --accent: #2b2a1a;
+  --accent-foreground: #f6e7a8;
+  --destructive: #f97066;
+  --border: #24364f;
+  --input: #2c4160;
+  --ring: #d9b740;
+  --gold: #d9b740;
+  --gold-foreground: #1a1405;
+  --gold-text: #e6c75a;
+  --cream: #2b2716;
+  --cream-foreground: #f6e7a8;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --role-wl: #3a3214;
+  --role-wl-foreground: #f3d778;
+  --role-musician: #15304f;
+  --role-musician-foreground: #9cc8f5;
+  --role-media: #2c1f47;
+  --role-media-foreground: #cdb5f7;
+  --chart-1: #9cc8f5;
+  --chart-2: #d9b740;
+  --chart-3: #6c9bd2;
+  --chart-4: #e6c75a;
+  --chart-5: #a3afbf;
+  --sidebar: #0f1b2c;
+  --sidebar-foreground: #e8edf4;
+  --sidebar-primary: #d9b740;
+  --sidebar-primary-foreground: #1a1405;
+  --sidebar-accent: #1b2c45;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1e2f48;
+  --sidebar-ring: #d9b740;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 16px;
+    overscroll-behavior-y: contain;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .tap {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

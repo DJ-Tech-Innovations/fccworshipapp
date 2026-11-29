@@ -1,0 +1,291 @@
+"use client";
+
+import { CalendarDays, CalendarRange, Loader2, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { createEventsAction } from "@/app/actions/lineup";
+import { PageHeader, Panel } from "@/components/app/bits";
+import { useOnline } from "@/components/app/offline-banner";
+import { Input } from "@/components/ui/input";
+import { useEvents, useSync, useSyncState } from "@/hooks/queries";
+import { SAMBANG_GABI_END_DAY, SAMBANG_GABI_START_DAY } from "@/lib/constants";
+import type { CreateEventsResult } from "@/lib/db/events-create";
+import { allSundaysOfYear, dayOfWeek, formatLongDate, isIsoDate, parseIsoDate, todayManila, toIsoDate } from "@/lib/time";
+import { cn } from "@/lib/utils";
+
+type Mode = "single" | "special" | "bulk";
+type Bulk = "sundays" | "sambang-gabi";
+
+const inputCls = "mt-1 h-12 rounded-xl text-base";
+
+export function NewEventView() {
+  const online = useOnline();
+  const sync = useSync();
+  const { syncing } = useSyncState();
+  const { data } = useEvents();
+  const thisYear = parseIsoDate(todayManila()).year;
+  const [mode, setMode] = useState<Mode>("single");
+  const [date, setDate] = useState("");
+  const [singleType, setSingleType] = useState<"Sunday Service" | "Sambang Gabi">("Sunday Service");
+  const [occasion, setOccasion] = useState("");
+  const [specialTitle, setSpecialTitle] = useState("");
+  const [bulk, setBulk] = useState<Bulk>("sundays");
+  const [year, setYear] = useState(thisYear + 1);
+  const [result, setResult] = useState<CreateEventsResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const existing = useMemo(() => new Set((data?.events ?? []).map((e) => `${e.date}|${e.eventType}`)), [data]);
+
+  const bulkDates = useMemo(
+    () =>
+      bulk === "sundays"
+        ? allSundaysOfYear(year)
+        : Array.from({ length: SAMBANG_GABI_END_DAY - SAMBANG_GABI_START_DAY + 1 }, (_, i) =>
+            toIsoDate(year, 12, SAMBANG_GABI_START_DAY + i),
+          ),
+    [bulk, year],
+  );
+  const bulkType = bulk === "sundays" ? "Sunday Service" : "Sambang Gabi";
+  const bulkNew = bulkDates.filter((d) => !existing.has(`${d}|${bulkType}`));
+
+  const warnings: string[] = [];
+  if (mode === "single" && isIsoDate(date)) {
+    if (singleType === "Sunday Service" && dayOfWeek(date) !== 0) warnings.push("That date isn't a Sunday.");
+    if (singleType === "Sambang Gabi") {
+      const { month, day } = parseIsoDate(date);
+      if (month !== 12 || day < SAMBANG_GABI_START_DAY || day > SAMBANG_GABI_END_DAY) warnings.push("Sambang Gabi runs Dec 14–23.");
+    }
+    if (existing.has(`${date}|${singleType}`)) warnings.push("A service of this type already exists on that date.");
+  }
+
+  const submit = () => {
+    setError(null);
+    setResult(null);
+    const payload =
+      mode === "single"
+        ? { mode: "single", date, eventType: singleType, title: singleType === "Sunday Service" ? occasion || undefined : undefined }
+        : mode === "special"
+          ? { mode: "special", date, title: specialTitle }
+          : { mode: bulk, year };
+    start(async () => {
+      const res = await createEventsAction(payload);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setResult(res.data);
+      if (res.data.created.length)
+        toast.success(
+          `Added ${res.data.created.length} service${res.data.created.length === 1 ? "" : "s"} to the sheet — tap Sync to load them`,
+        );
+      else toast.info("Nothing new to add — those services already exist.");
+    });
+  };
+
+  const tabs: { id: Mode; label: string; Icon: typeof CalendarDays }[] = [
+    { id: "single", label: "Single date", Icon: CalendarDays },
+    { id: "special", label: "Special", Icon: Sparkles },
+    { id: "bulk", label: "Bulk", Icon: CalendarRange },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="New service" subtitle="Adds a formatted block to “Song Lineup” and the matching database rows." />
+
+      <div role="tablist" className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+        {tabs.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={mode === id}
+            onClick={() => {
+              setMode(id);
+              setResult(null);
+              setError(null);
+            }}
+            className={cn(
+              "flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-muted-foreground",
+              mode === id && "bg-card text-foreground shadow-sm",
+            )}
+          >
+            <Icon className="size-4" aria-hidden /> {label}
+          </button>
+        ))}
+      </div>
+
+      <Panel className="space-y-4">
+        {mode === "single" && (
+          <>
+            <label className="block text-sm font-medium">
+              Date
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            </label>
+            <label className="block text-sm font-medium">
+              Type
+              <select
+                value={singleType}
+                onChange={(e) => setSingleType(e.target.value as typeof singleType)}
+                className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
+              >
+                <option>Sunday Service</option>
+                <option>Sambang Gabi</option>
+              </select>
+            </label>
+            {singleType === "Sunday Service" && (
+              <label className="block text-sm font-medium">
+                Occasion <span className="font-normal text-muted-foreground">(optional, e.g. Palm Sunday)</span>
+                <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} maxLength={80} className={inputCls} />
+              </label>
+            )}
+          </>
+        )}
+
+        {mode === "special" && (
+          <>
+            <label className="block text-sm font-medium">
+              Service name
+              <Input
+                value={specialTitle}
+                onChange={(e) => setSpecialTitle(e.target.value)}
+                placeholder="e.g. Good Friday Service"
+                maxLength={80}
+                className={inputCls}
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              Date
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            </label>
+          </>
+        )}
+
+        {mode === "bulk" && (
+          <>
+            <fieldset className="grid gap-2 sm:grid-cols-2">
+              <legend className="mb-1 text-sm font-medium">What to add</legend>
+              {(
+                [
+                  ["sundays", "All Sundays of the year"],
+                  ["sambang-gabi", "Sambang Gabi (Dec 14–23)"],
+                ] as const
+              ).map(([value, label]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4",
+                    bulk === value && "border-gold bg-cream text-cream-foreground",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="bulk"
+                    value={value}
+                    checked={bulk === value}
+                    onChange={() => setBulk(value)}
+                    className="size-4 accent-[var(--primary)]"
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <label className="block text-sm font-medium">
+              Year
+              <select
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
+              >
+                {[thisYear, thisYear + 1, thisYear + 2].map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="rounded-xl bg-muted px-3 py-2 text-sm">
+              {bulkNew.length} new of {bulkDates.length} {bulk === "sundays" ? "Sundays" : "nights"}
+              {bulkNew.length < bulkDates.length && ` (${bulkDates.length - bulkNew.length} already exist and will be skipped)`}.
+            </p>
+          </>
+        )}
+
+        {warnings.map((w) => (
+          <p key={w} className="rounded-xl bg-cream px-3 py-2 text-sm text-cream-foreground">
+            {w}
+          </p>
+        ))}
+        {error && (
+          <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={submit}
+          disabled={
+            pending ||
+            !online ||
+            (mode !== "bulk" && !isIsoDate(date)) ||
+            (mode === "special" && specialTitle.trim().length < 2) ||
+            (mode === "bulk" && bulkNew.length === 0)
+          }
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+          {mode === "bulk" ? `Add ${bulkNew.length} services` : "Add service"}
+        </button>
+        {pending && mode === "bulk" && (
+          <p className="text-center text-sm text-muted-foreground">Formatting the sheet — this can take a few seconds…</p>
+        )}
+      </Panel>
+
+      {result && result.created.length > 0 && (
+        <Panel>
+          <h2 className="font-semibold">Added to the sheet</h2>
+          <p className="text-sm text-muted-foreground">Sync to download them to this phone, then fill in the songs.</p>
+          <ul className="mt-2 divide-y">
+            {result.created.map((c) => {
+              const synced = data?.events.some((e) => e.id === c.id);
+              return (
+                <li key={c.id}>
+                  {synced ? (
+                    <Link
+                      href={`/events/${c.id}/edit`}
+                      className="flex min-h-11 items-center justify-between gap-3 py-2 hover:text-gold-text"
+                    >
+                      <span>
+                        <strong>{c.title}</strong> <span className="text-muted-foreground">· {formatLongDate(c.date)}</span>
+                      </span>
+                      <span className="text-sm font-semibold">Fill in →</span>
+                    </Link>
+                  ) : (
+                    <p className="flex min-h-11 items-center py-2">
+                      <strong>{c.title}</strong>&nbsp;<span className="text-muted-foreground">· {formatLongDate(c.date)}</span>
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {result.created.some((c) => !data?.events.some((e) => e.id === c.id)) && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={async () => {
+                const r = await sync();
+                if (r.error) toast.error(r.error);
+                else toast.success("Synced — the new services are on this phone");
+              }}
+              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-70"
+            >
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}

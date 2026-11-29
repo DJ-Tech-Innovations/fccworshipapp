@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated service worker
+/public/sw.js
+
+# seed files contain plain-text PINs
+/scripts/users.json
+!.env.example

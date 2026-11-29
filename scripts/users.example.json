@@ -1,0 +1,6 @@
+[
+  { "name": "Worship Director", "role": "admin", "pin": "CHANGE-ME-8chars" },
+  { "name": "Ana", "role": "worship_leader", "pin": "1234" },
+  { "name": "Ben", "role": "musician", "pin": "5678" },
+  { "name": "Carla", "role": "media", "pin": "2468" }
+]

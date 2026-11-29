@@ -1,36 +1,225 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# P&W Lineup
 
-## Getting Started
+An installable web app (PWA) that keeps the Praise & Worship team in sync on song lineups for Sunday Services, Sambang Gabi (Dec 14–23) and special events.
 
-First, run the development server:
+The existing Google Spreadsheet **"P&W Song Lineup + Database"** stays the database. The Worship Director can keep working in the formatted **Song Lineup** tab. Every edit made in the app is written back to the same yellow cells.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+**Offline-first.** Everything is stored on each phone, so the app works with no internet. It never refreshes by itself: people tap **Sync** to send their changes to the sheet and download the latest. Once someone signs in, the device stays signed in.
+
+---
+
+## 1. Architecture
+
+```
+ Phone / desktop (PWA)                        Vercel (Next.js 16, App Router)                 Google Sheet + Apps Script
+┌──────────────────────────┐   fetch /api/*  ┌─────────────────────────────────────┐  batchGet ┌──────────────────────┐
+│ React client components  │ ──────────────▶ │ Route Handlers (reads, JSON)        │ ────────▶ │ Events  (formulas)   │
+│ Data + outbox on phone;  │                 │ Server Actions (writes, Zod-checked)│           │ Lineup  (formulas)   │
+│ talks only on "Sync" tap │ ◀────────────── │        │                            │ ◀──────── │ Song Lineup (yellow  │
+│ Service worker (Serwist) │   JSON          │        ▼                            │ batchUpdate│  input cells)        │
+│ + localStorage copy      │                 │ lib/auth  (iron-session, roles)     │           │ Users, Availability  │
+│   → works offline        │                 │ lib/db    (repository, the ONLY     │           │ Songs* (hidden)      │
+└──────────────────────────┘                 │            module that touches the  │           │ LoginThrottle* (hid.)│
+                                             │            sheet) + "use cache" 30s │           └──────────────────────┘
+                                             └─────────────────────────────────────┘            * created on first run
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**How data moves**
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Connection to the sheet.** The server reaches the spreadsheet through a small **Apps Script web app inside the sheet** (`google-apps-script/Code.gs`), protected by a shared secret. No Google Cloud project is needed. A Google Cloud service account still works as an alternative (see the end of Setup).
+- **Sync button (offline-first).** Each phone keeps the last downloaded lineups, songs and availability, plus an outbox of changes made on that phone. Screens show "last download + outbox", so edits appear instantly, even offline. Nothing talks to the server until someone taps **Sync**. Sync then:
+  1. sends the outbox oldest-first, through the same permission-checked server actions;
+  2. downloads the latest data;
+  3. pre-loads the main pages and upcoming services into the service worker, so they open with no signal.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+  If a lineup changed in the sheet since the phone last synced, that change is flagged for the user to choose **Use the sheet's version** or **Keep mine**.
+- **Reads** use one `batchGet` of `Events` + `Lineup` (rendered values). The result is cached on the server for about 30s with `"use cache"` + `cacheTag`. Every write invalidates the cache, and each Sync forces fresh data.
+- **Writes never touch formulas.** At runtime the app reads `Events`/`Lineup` with `valueRenderOption=FORMULA` and parses each `=IF('Song Lineup'!B11="","",'Song Lineup'!B11)`. That gives it a map of `(event, slot, field) → 'Song Lineup'!B11`. Song details and the worship leader are written to those yellow cells, and the formulas carry them back into the database tabs. Only plain-value columns (`status`, `slides_ready`, `updated_at`) are written in place.
+- **Safety checks before every write:**
+  1. Re-read the target cells together with the slot label in column A, the block header's date, and the event/slot id.
+  2. If a label or id doesn't match (someone inserted or moved rows), rebuild the cell map from the formulas and retry once.
+  3. If the current values differ from what the editor loaded, reject the save with *"Someone else edited this — reload to see the latest."*
+- **New services** are created in **one `batchUpdate`**. It inserts rows above the "Salamat po!" footer, adds a gold month banner if that month is new, and pastes the format of the last existing block (`PASTE_FORMAT`, which includes the Key dropdown) along with its row heights and merges. It then appends the `Events` row and six `Lineup` rows. Their formulas are copied from the existing rows and pointed at the new cells.
+- **Swapping the database** later means reimplementing `src/lib/db/index.ts` (same function signatures) on Postgres/Supabase. The UI and actions don't change.
 
-## Learn More
+## 2. Folder structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+├─ proxy.ts                     Optimistic auth redirect (Next 16 "proxy" = middleware)
+├─ app/
+│  ├─ layout.tsx, globals.css   Fonts, theme tokens (navy/gold/cream), providers
+│  ├─ manifest.ts, icon.png     PWA manifest + favicon
+│  ├─ login/                    Role → name → PIN screens
+│  ├─ offline/                  Precached offline fallback page
+│  ├─ (app)/                    Signed-in area (session checked in layout)
+│  │  ├─ page.tsx               Home: next service hero + upcoming
+│  │  ├─ lineups/               Browser with year/month/type/date/song filters
+│  │  ├─ events/[id]/           Detail: Lineup | Keys & chords | Lyrics tabs
+│  │  ├─ events/[id]/edit/      Worship Leader editor (6 slots, publish, copy)
+│  │  ├─ events/new/            Create single / special / bulk services
+│  │  ├─ availability/          Per-event availability + team summary
+│  │  ├─ songs/                 Song history (count, dates) + library
+│  │  ├─ profile/               Theme, sign out
+│  │  └─ admin/                 Users (add, deactivate, reset PIN) + song library
+│  ├─ actions/                  Server Actions: auth, lineup, team, admin
+│  └─ api/                      Route Handlers: events, songs, keys, availability,
+│                               refresh (Sync), admin/users
+├─ components/
+│  ├─ ui/                       shadcn/ui (Base UI) primitives
+│  ├─ app/                      Shell (sidebar + bottom tabs), sync pill, offline banner…
+│  ├─ lineup/ editor/ availability/ auth/ views/
+│  ├─ providers.tsx             Theme, TanStack Query (no auto-refetch), toasts, SW registration
+│  └─ sync/                     Sync button, outbox panel, first-run download
+├─ hooks/queries.ts             On-device data hooks (no auto-fetch), Sync + outbox hooks
+├─ lib/offline/                 ops.ts (outbox: merge + apply), store.ts (on-device data), sync.ts (Sync button)
+├─ lib/
+│  ├─ db/                       ── Repository layer (Phase 1) ──
+│  │  ├─ index.ts               Public API: getEvents, getEvent, getLineup, saveSlots,
+│  │  │                         updateSlot, setWorshipLeader, publishEvent, setSlidesReady,
+│  │  │                         createEvents, duplicateLineup, getSongs, upsertSong, …
+│  │  ├─ formula.ts, a1.ts      Formula reference parser / retargeting, A1 helpers
+│  │  ├─ cellmap.ts             FORMULA read → (event, field) → Song Lineup cell
+│  │  ├─ lineup-writes.ts       Writes to yellow cells with conflict detection
+│  │  ├─ append.ts              Pure planner for new blocks (banner, format, formulas)
+│  │  ├─ events-create.ts       Loads layout + runs the one-batch append
+│  │  ├─ cache.ts               "use cache" readers + tags + invalidate()
+│  │  ├─ bootstrap.ts           Creates hidden Songs tab and seeds it from Lineup
+│  │  └─ sheets.ts, parse.ts, table.ts, songs.ts, people.ts, schema.ts, types.ts
+│  ├─ auth/                     iron-session cookie, DAL, permissions, rate limiting
+│  ├─ music.ts, chordpro.ts     Transpose, capo hints, ChordPro parse/transpose
+│  ├─ lyrics.ts                 Split lyrics into slides
+│  ├─ validation.ts             Zod schemas for every server input
+│  └─ time.ts                   Asia/Manila date helpers
+└─ sw/sw.ts                     Serwist service worker (built to public/sw.js)
+google-apps-script/  Code.gs + appsscript.json — paste into the sheet (Extensions → Apps Script)
+scripts/  build-sw.mjs · generate-icons.mjs · seed-users.ts · users.example.json
+tests/    formula, cell map, block append, offline outbox, music/ChordPro, time (Vitest)
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 3. Roles and permissions
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+All permissions are enforced on the server in `src/lib/auth/permissions.ts`. The UI uses the same table only to hide controls.
 
-## Deploy on Vercel
+| | Worship Leader | Musician | Media | Admin |
+|---|:-:|:-:|:-:|:-:|
+| View lineups, history | ✅ | ✅ | ✅ | ✅ |
+| Edit lineup, set worship leader, publish, create services | ✅ | – | – | ✅ |
+| Own availability | ✅ | ✅ | ✅ | ✅ |
+| Team availability summary | ✅ | – | – | ✅ |
+| Toggle `slides_ready` | ✅ | – | ✅ | ✅ |
+| Add/edit library songs (lyrics, chords) | ✅ | – | ✅ | ✅ |
+| Delete songs, manage users | – | – | – | ✅ |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Sessions are encrypted httpOnly cookies (iron-session). **Once signed in, a device stays signed in:** the cookie lasts a year and every Sync renews it. It only ends when the person signs out or an admin deactivates them; every request re-checks the user against the `Users` tab, so deactivation takes effect within about a minute.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+PINs are hashed with bcrypt. Five wrong PINs within 15 minutes lock that account for 15 minutes; the counter is kept in the hidden `LoginThrottle` tab so it holds across serverless instances. There is also a per-IP limit.
+
+---
+
+## 4. Setup
+
+### Prerequisites
+
+- Node.js 22+
+- A Google account that can edit the spreadsheet (the Apps Script runs as this account)
+- A Vercel account (free Hobby works)
+
+### Step 1 — Generate the secrets
+
+```bash
+cp .env.example .env.local
+openssl rand -base64 36              # paste as GOOGLE_SCRIPT_SECRET
+openssl rand -base64 48              # paste as SESSION_PASSWORD
+```
+
+### Step 2 — Connect the Google Sheet (Apps Script)
+
+1. Open the spreadsheet → **Extensions → Apps Script**.
+2. Delete what's in the editor. Paste all of **`google-apps-script/Code.gs`** from this project.
+3. Replace the placeholder near the top with your `GOOGLE_SCRIPT_SECRET`:
+
+   ```js
+   const SECRET = "the-same-value-as-GOOGLE_SCRIPT_SECRET";
+   ```
+
+4. Click **Save**. In the toolbar's function dropdown pick **`authorize`**, then click **Run**.
+   - Allow access when Google asks. If it says the app isn't verified, click **Advanced → Go to (project name)**.
+   - The log should say *All good*. The script only uses the spreadsheet's built-in functions: no Google Cloud project, no APIs to enable, no extra **Services**.
+5. Click **Deploy → New deployment**. Click the gear → **Web app**, set **Execute as: Me** and **Who has access: Anyone**, then click **Deploy**.
+6. Copy the **Web app URL** (it ends with `/exec`) into `GOOGLE_SCRIPT_URL` in `.env.local`.
+   - Opening that URL in a browser should show `"version":3` and `"sheet":"ok"`.
+
+If you change the script later, publish it with **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. That keeps the same URL.
+
+Anyone with both the URL and the secret can read and change the sheet, so keep `.env.local` private and never commit it.
+
+On first use the app creates two hidden tabs, **Songs** (seeded with every song title already in `Lineup`) and **LoginThrottle**. It never renames or reformats existing tabs.
+
+> The sheet's README tab says the Lineup formulas will be converted to plain values when the app goes live. **This app does not do that.** It keeps the formulas and writes to the yellow cells, so the Song Lineup tab stays the source of truth. You may want to update that README line.
+
+### Step 3 — Seed the first users
+
+```bash
+cp scripts/users.example.json scripts/users.json   # edit names, roles, PINs
+npm run seed:users -- scripts/users.json
+rm scripts/users.json                              # it contains plain-text PINs
+```
+
+Include at least one `admin`. After that, the admin can add people, deactivate them and reset PINs from **Profile → Admin**. PINs are 4–6 digits; anything else must be a password of 8+ characters.
+
+### Step 4 — Run it
+
+```bash
+npm install
+npm run dev          # http://localhost:3000
+npm test             # unit tests (formula parser, cell map, block append, music, time)
+npm run typecheck && npm run lint
+npm run build && npm start   # production build (also builds public/sw.js)
+```
+
+The service worker (offline pages) only runs in production builds (`npm run build && npm start`).
+
+### Step 5 — Deploy to Vercel
+
+1. Push the repo to GitHub, then in Vercel choose **Add New → Project** and import it. Vercel detects Next.js automatically.
+2. In **Settings → Environment Variables**, add every variable from `.env.example` (Production + Preview).
+3. Click **Deploy**.
+4. Open the site on your phone:
+   - **Android (Chrome):** menu → **Install app**.
+   - **iPhone (Safari):** Share → **Add to Home Screen**, then open the app from the Home Screen.
+
+### Alternative: a Google Cloud service account
+
+Instead of the Apps Script you can use a service account:
+
+1. Create a Google Cloud project and enable the **Google Sheets API**.
+2. Create a service account and download a JSON key.
+3. Share the spreadsheet with the service account's email as **Editor**.
+4. Set `GOOGLE_SHEETS_SPREADSHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_EMAIL` and `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` (the key with its `\n` sequences), and leave the two `GOOGLE_SCRIPT_*` variables empty.
+
+If both are set, the Apps Script is used.
+
+### Offline and the Sync button
+
+- **First sign-in:** the phone shows **Download now** once. After that, everything is on the phone.
+- **Changes on the phone are queued.** Saving a lineup, publishing, setting availability, toggling slides ready or editing song lyrics saves on the phone right away, with or without internet. A badge next to **Sync** shows how many changes are waiting.
+- **No notifications.** Nobody is pinged when a lineup changes — tap Sync to pull every update.
+- **Tap Sync** to send those changes to the sheet and download the latest from everyone else, including edits made directly in Google Sheets. The app never syncs by itself.
+- **Conflicts:** if someone changed the same lineup in the meantime, tap the badge to choose **Use the sheet's version** or **Keep mine**.
+- **Online-only tasks:** creating services and managing users change the sheet's layout or accounts directly, so they need internet. Tap Sync afterwards to load the result.
+- **Sign out** clears everything stored on the phone, including unsynced changes, so sync first.
+
+---
+
+## 5. Configuration reference
+
+| Variable | Required | Purpose |
+|---|:-:|---|
+| `GOOGLE_SCRIPT_URL` | ✅ | Web app URL of the Apps Script in the sheet (ends with `/exec`) |
+| `GOOGLE_SCRIPT_SECRET` | ✅ | Shared secret; same value as `SECRET` in `Code.gs` (24+ chars) |
+| `GOOGLE_SHEETS_SPREADSHEET_ID` / `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | alternative | Service-account connection instead of the Apps Script |
+| `SESSION_PASSWORD` | ✅ | 32+ char secret that encrypts session cookies |
+| `APP_URL` | optional | Public URL |
+
+No secrets are hardcoded. PINs are never stored or logged in plain text.

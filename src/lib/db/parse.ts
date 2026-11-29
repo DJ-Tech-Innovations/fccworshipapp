@@ -1,0 +1,133 @@
+import { AVAILABILITY_STATUSES, type AvailabilityStatus, EVENT_TYPES, type EventType, MONTH_NAMES, ROLES, type Role } from "../constants";
+import { isIsoDate, parseIsoDate } from "../time";
+import { HEADERS } from "./schema";
+import { bool, num, requireColumns, str, type Table } from "./table";
+import type { Availability, LineupEvent, LineupSlot, Song, UserWithHash } from "./types";
+
+/** Accepts 12, "12", "December", "Dec" → 12; falls back to the date's month. */
+export function parseMonth(value: string, date: string): number {
+  const n = Number(value);
+  if (Number.isInteger(n) && n >= 1 && n <= 12) return n;
+  const lower = value.toLowerCase();
+  const byName = MONTH_NAMES.findIndex((m) => lower && m.toLowerCase().startsWith(lower.slice(0, 3)));
+  if (byName >= 0) return byName + 1;
+  return isIsoDate(date) ? parseIsoDate(date).month : 0;
+}
+
+export function parseEventType(value: string): EventType {
+  const lower = value.toLowerCase();
+  const exact = EVENT_TYPES.find((t) => t.toLowerCase() === lower);
+  if (exact) return exact;
+  if (lower.includes("sambang")) return "Sambang Gabi";
+  if (lower.includes("sunday")) return "Sunday Service";
+  return "Special";
+}
+
+/** Dates may come back as text "YYYY-MM-DD"; tolerate a few common variants. */
+export function parseDate(value: string): string {
+  const v = value.trim();
+  if (isIsoDate(v)) return v;
+  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);
+  if (slash) {
+    const iso = `${slash[3]}-${slash[1].padStart(2, "0")}-${slash[2].padStart(2, "0")}`;
+    if (isIsoDate(iso)) return iso;
+  }
+  return v;
+}
+
+export function parseEvents(t: Table): LineupEvent[] {
+  requireColumns(t, HEADERS.events);
+  return t.rows
+    .filter((r) => str(t, r, "id"))
+    .map((r) => {
+      const date = parseDate(str(t, r, "date"));
+      return {
+        id: str(t, r, "id"),
+        date,
+        year: num(t, r, "year") || (isIsoDate(date) ? parseIsoDate(date).year : 0),
+        month: parseMonth(str(t, r, "month"), date),
+        eventType: parseEventType(str(t, r, "event_type")),
+        title: str(t, r, "title"),
+        worshipLeader: str(t, r, "worship_leader"),
+        status: str(t, r, "status").toLowerCase() === "published" ? "published" : "draft",
+        updatedAt: str(t, r, "updated_at"),
+      } satisfies LineupEvent;
+    });
+}
+
+export function parseLineup(t: Table): LineupSlot[] {
+  requireColumns(t, HEADERS.lineup);
+  return t.rows
+    .filter((r) => str(t, r, "id") && str(t, r, "event_id"))
+    .map((r) => ({
+      id: str(t, r, "id"),
+      eventId: str(t, r, "event_id"),
+      slotOrder: num(t, r, "slot_order"),
+      slot: str(t, r, "slot"),
+      song_title: str(t, r, "song_title"),
+      artist_version: str(t, r, "artist_version"),
+      key: str(t, r, "key"),
+      song_leader: str(t, r, "song_leader"),
+      link: str(t, r, "link"),
+      notes: str(t, r, "notes"),
+      submitted_by: str(t, r, "submitted_by"),
+      slidesReady: bool(t, r, "slides_ready"),
+      updatedAt: str(t, r, "updated_at"),
+    }));
+}
+
+export function parseSongs(t: Table): Song[] {
+  requireColumns(t, HEADERS.songs);
+  return t.rows
+    .filter((r) => str(t, r, "title"))
+    .map((r) => ({
+      title: str(t, r, "title"),
+      artist: str(t, r, "artist"),
+      defaultKey: str(t, r, "default_key"),
+      chordsUrl: str(t, r, "chords_url"),
+      lyrics: str(t, r, "lyrics"),
+      chordpro: str(t, r, "chordpro"),
+    }));
+}
+
+function parseRole(v: string): Role | null {
+  const lower = v.toLowerCase().replace(/\s+/g, "_");
+  return (ROLES as readonly string[]).includes(lower) ? (lower as Role) : null;
+}
+
+export function parseUsers(t: Table): UserWithHash[] {
+  requireColumns(t, HEADERS.users);
+  const out: UserWithHash[] = [];
+  for (const r of t.rows) {
+    const role = parseRole(str(t, r, "role"));
+    const id = str(t, r, "id");
+    if (!id || !role) continue;
+    const activeRaw = str(t, r, "active");
+    out.push({
+      id,
+      name: str(t, r, "name"),
+      role,
+      pinHash: str(t, r, "pin_hash"),
+      // Blank "active" counts as active so hand-added rows work.
+      active: activeRaw === "" ? true : bool(t, r, "active"),
+    });
+  }
+  return out;
+}
+
+export function parseAvailability(t: Table): Availability[] {
+  requireColumns(t, HEADERS.availability);
+  return t.rows
+    .filter((r) => str(t, r, "event_id") && str(t, r, "user_id"))
+    .map((r) => {
+      const s = str(t, r, "status").toLowerCase();
+      return {
+        id: str(t, r, "id"),
+        eventId: str(t, r, "event_id"),
+        userId: str(t, r, "user_id"),
+        status: ((AVAILABILITY_STATUSES as readonly string[]).includes(s) ? s : "maybe") as AvailabilityStatus,
+        note: str(t, r, "note"),
+        updatedAt: str(t, r, "updated_at"),
+      };
+    });
+}

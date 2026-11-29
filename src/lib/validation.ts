@@ -1,0 +1,118 @@
+import { z } from "zod";
+import { AVAILABILITY_STATUSES, EVENT_STATUSES, EVENT_TYPES, ROLES, SLOT_FIELDS } from "./constants";
+import { isIsoDate } from "./time";
+
+/** Zod schemas for every server input. */
+
+export const idSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9-]+$/, "Invalid id");
+export const isoDateSchema = z.string().refine(isIsoDate, "Invalid date (YYYY-MM-DD)");
+
+const shortText = (max: number) => z.string().trim().max(max);
+
+/** PIN (4–6 digits) or a password (8–64 chars). */
+export const secretSchema = z
+  .string()
+  .min(4)
+  .max(64)
+  .refine((v) => /^\d{4,6}$/.test(v) || v.length >= 8, "Use a 4–6 digit PIN or a password of at least 8 characters");
+
+export const loginSchema = z.object({
+  userId: idSchema,
+  secret: z.string().min(1).max(64),
+});
+
+const slotValuesSchema = z.object({
+  song_title: shortText(200),
+  artist_version: shortText(200),
+  key: shortText(12),
+  song_leader: shortText(100),
+  link: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === "" || /^https?:\/\//i.test(v), "Links must start with http:// or https://"),
+  notes: shortText(1000),
+});
+
+const expectedSchema = z.object(
+  Object.fromEntries(SLOT_FIELDS.map((f) => [f, z.string().max(2000)])) as Record<(typeof SLOT_FIELDS)[number], z.ZodString>,
+);
+
+export const saveLineupSchema = z.object({
+  eventId: idSchema,
+  slots: z
+    .array(
+      z.object({
+        slotOrder: z.number().int().min(1).max(6),
+        values: slotValuesSchema,
+        expected: expectedSchema,
+      }),
+    )
+    .min(1)
+    .max(6),
+  worshipLeader: z.object({ value: shortText(100), expected: z.string().max(200) }).optional(),
+  publish: z.boolean().optional(),
+});
+
+export const setLeaderSchema = z.object({
+  eventId: idSchema,
+  name: shortText(100),
+  expected: z.string().max(200),
+});
+
+export const setStatusSchema = z.object({ eventId: idSchema, status: z.enum(EVENT_STATUSES) });
+
+export const createEventsSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("single"),
+    date: isoDateSchema,
+    eventType: z.enum(EVENT_TYPES),
+    title: shortText(80).optional(),
+  }),
+  z.object({ mode: z.literal("special"), date: isoDateSchema, title: shortText(80).min(2, "Give the service a name") }),
+  z.object({ mode: z.literal("sundays"), year: z.number().int().min(2024).max(2100) }),
+  z.object({ mode: z.literal("sambang-gabi"), year: z.number().int().min(2024).max(2100) }),
+]);
+
+export const duplicateSchema = z.object({ sourceEventId: idSchema, targetEventId: idSchema });
+
+export const slidesReadySchema = z.object({ slotId: idSchema, ready: z.boolean() });
+
+export const availabilitySchema = z.object({
+  eventId: idSchema,
+  status: z.enum(AVAILABILITY_STATUSES),
+  note: shortText(300).default(""),
+});
+
+export const songSchema = z.object({
+  title: shortText(200).min(1, "Title is required"),
+  artist: shortText(200).default(""),
+  defaultKey: shortText(12).default(""),
+  chordsUrl: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === "" || /^https?:\/\//i.test(v), "Links must start with http:// or https://")
+    .default(""),
+  lyrics: z.string().max(20000).default(""),
+  chordpro: z.string().max(40000).default(""),
+});
+
+export const addUserSchema = z.object({
+  name: shortText(80).min(2, "Name is required"),
+  role: z.enum(ROLES),
+  secret: secretSchema,
+});
+
+export const updateUserSchema = z.object({
+  id: idSchema,
+  name: shortText(80).min(2).optional(),
+  role: z.enum(ROLES).optional(),
+  active: z.boolean().optional(),
+  secret: secretSchema.optional(),
+});
