@@ -7,7 +7,8 @@ import type { Role } from "@/lib/constants";
 import type { Availability, EventWithSlots, Song } from "@/lib/db/types";
 import type { Op } from "@/lib/offline/ops";
 import { getServerSnapshot, getSnapshot, QK, queueChange, setOutbox, subscribe } from "@/lib/offline/store";
-import { runSync } from "@/lib/offline/sync";
+import { runSync, syncSoon } from "@/lib/offline/sync";
+import { toast } from "sonner";
 import { todayManila } from "@/lib/time";
 
 export { QK };
@@ -109,7 +110,16 @@ export function useSync() {
 /** Saves a change on this device; it reaches the sheet on the next Sync. */
 export function useQueueChange() {
   const qc = useQueryClient();
-  return useCallback((op: Op, label: string) => queueChange(qc, op, label), [qc]);
+  const user = useSessionUser();
+  return useCallback(
+    (op: Op, label: string) => {
+      queueChange(qc, op, label);
+      syncSoon(qc, user.role, (r) =>
+        toast.warning(r.error ?? `${r.failed} change${r.failed === 1 ? "" : "s"} couldn't be saved — tap the badge next to Sync to review`),
+      );
+    },
+    [qc, user.role],
+  );
 }
 
 export function useOutboxActions() {

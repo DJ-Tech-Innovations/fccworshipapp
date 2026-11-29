@@ -4,7 +4,7 @@ An installable web app (PWA) that keeps the Praise & Worship team in sync on son
 
 The existing Google Spreadsheet **"P&W Song Lineup + Database"** stays the database. The Worship Director can keep working in the formatted **Song Lineup** tab. Every edit made in the app is written back to the same yellow cells.
 
-**Offline-first.** Everything is stored on each phone, so the app works with no internet. It never refreshes by itself: people tap **Sync** to send their changes to the sheet and download the latest. Once someone signs in, the device stays signed in.
+**Offline-first.** Everything is stored on each phone, so the app works with no internet. Whenever the phone is online it syncs automatically: when the app opens, a second after each change, and the moment the connection comes back. There's also a **Sync** button. Once someone signs in, the device stays signed in.
 
 ---
 
@@ -27,7 +27,7 @@ The existing Google Spreadsheet **"P&W Song Lineup + Database"** stays the datab
 **How data moves**
 
 - **Connection to the sheet.** The server reaches the spreadsheet through a small **Apps Script web app inside the sheet** (`google-apps-script/Code.gs`), protected by a shared secret. No Google Cloud project is needed. A Google Cloud service account still works as an alternative (see the end of Setup).
-- **Sync button (offline-first).** Each phone keeps the last downloaded lineups, songs and availability, plus an outbox of changes made on that phone. Screens show "last download + outbox", so edits appear instantly, even offline. Nothing talks to the server until someone taps **Sync**. Sync then:
+- **Sync (offline-first).** Each phone keeps the last downloaded lineups, songs and availability, plus an outbox of changes made on that phone. Screens show "last download + outbox", so edits appear instantly, even offline. Sync runs automatically whenever the phone is online (on open, after each change, on reconnect) or from the **Sync** button. Each sync:
   1. sends the outbox oldest-first, through the same permission-checked server actions;
   2. downloads the latest data;
   3. pre-loads the main pages and upcoming services into the service worker, so they open with no signal.
@@ -200,15 +200,16 @@ Instead of the Apps Script you can use a service account:
 
 If both are set, the Apps Script is used.
 
-### Offline and the Sync button
+### Offline and syncing
 
-- **First sign-in:** the phone shows **Download now** once. After that, everything is on the phone.
-- **Changes on the phone are queued.** Saving a lineup, publishing, setting availability, toggling slides ready or editing song lyrics saves on the phone right away, with or without internet. A badge next to **Sync** shows how many changes are waiting.
-- **No notifications.** Nobody is pinged when a lineup changes — tap Sync to pull every update.
-- **Tap Sync** to send those changes to the sheet and download the latest from everyone else, including edits made directly in Google Sheets. The app never syncs by itself.
+- **First sign-in:** the app downloads the lineups automatically if there's internet (or tap **Download now**). After that, everything is on the phone.
+- **Automatic sync when online:** the app syncs when it opens, about a second after each change (quick edits are grouped), and as soon as a lost connection returns. Each sync sends this phone's changes to the sheet and downloads everyone else's, including edits made directly in Google Sheets.
+- **Offline:** saving a lineup, publishing, availability, slides ready and song lyrics still work; changes wait on the phone and go up automatically when the connection returns. A badge next to **Sync** shows how many are waiting.
+- **No notifications:** nobody is pinged; the latest data arrives with the next sync.
 - **Conflicts:** if someone changed the same lineup in the meantime, tap the badge to choose **Use the sheet's version** or **Keep mine**.
-- **Online-only tasks:** creating services and managing users change the sheet's layout or accounts directly, so they need internet. Tap Sync afterwards to load the result.
-- **Sign out** clears everything stored on the phone, including unsynced changes, so sync first.
+- **Done services:** services whose date has passed show as **Done** and can't be edited.
+- **Online-only tasks:** creating services and managing users change the sheet's layout or accounts directly, so they need internet.
+- **Sign out** clears everything stored on the phone, including unsynced changes, so make sure the badge is gone first.
 
 ---
 

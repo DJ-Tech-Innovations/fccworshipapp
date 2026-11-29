@@ -105,7 +105,9 @@ function OutboxPanel({ open, onOpenChange, onSync }: { open: boolean; onOpenChan
       <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-3xl p-5">
         <SheetHeader className="p-0">
           <SheetTitle>Changes on this phone</SheetTitle>
-          <SheetDescription>These haven&apos;t reached the Google Sheet yet. Tap Sync when you have internet.</SheetDescription>
+          <SheetDescription>
+            These haven&apos;t reached the Google Sheet yet. They sync automatically when you&apos;re online, or tap Sync now.
+          </SheetDescription>
         </SheetHeader>
         {outbox.length === 0 ? (
           <p className="py-6 text-center text-muted-foreground">Everything is synced. 🎉</p>

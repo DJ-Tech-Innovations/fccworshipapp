@@ -20,7 +20,7 @@
  */
 
 // Must be exactly the same as GOOGLE_SCRIPT_SECRET in the app's environment.
-const SECRET = "qNxfgCMg3OV6MMA1XupXxPuE3xquaUij8zLfOWnV";
+const SECRET = "PASTE_YOUR_GOOGLE_SCRIPT_SECRET_HERE";
 
 // Bump when the app needs a newer copy of this script.
 const SCRIPT_VERSION = 3;

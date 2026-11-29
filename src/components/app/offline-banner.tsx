@@ -26,7 +26,8 @@ export function OfflineBanner() {
   return (
     <div role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-2xl bg-cream px-4 py-3 text-sm text-cream-foreground md:mx-8">
       <WifiOff className="size-4 shrink-0" aria-hidden />
-      You&apos;re offline. Everything still works — your changes are saved on this phone and go to the sheet when you tap Sync.
+      You&apos;re offline. Everything still works — your changes are saved on this phone and sync automatically when you&apos;re back
+      online.
     </div>
   );
 }

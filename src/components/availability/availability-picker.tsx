@@ -3,6 +3,7 @@
 import { Check, CircleHelp, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQueueChange } from "@/hooks/queries";
+import { savedNote } from "@/lib/offline/sync";
 import type { AvailabilityStatus } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ export function AvailabilityPicker({
     if (status === current) return;
     queueChange({ kind: "availability", eventId, userId, status, note: "" }, `Availability · ${eventTitle}`);
     toast.success(
-      `${status === "available" ? "See you there! 🙌" : status === "maybe" ? "Marked as maybe" : "Thanks for letting us know"} — tap Sync to send it`,
+      `${status === "available" ? "See you there! 🙌" : status === "maybe" ? "Marked as maybe" : "Thanks for letting us know"}${savedNote()}`,
     );
   };
 

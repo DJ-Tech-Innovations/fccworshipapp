@@ -17,6 +17,7 @@ import { useAvailability, useEvents, useKeyOptions, useQueueChange, useSongs } f
 import { SLOT_FIELDS } from "@/lib/constants";
 import type { EventWithSlots, SlotValues } from "@/lib/db/types";
 import { isDone, songHistory } from "@/lib/queries";
+import { savedNote } from "@/lib/offline/sync";
 import { formatLongDate, formatShortDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -146,9 +147,7 @@ function LineupEditor({ id }: { id: string }) {
       { kind: "lineup", eventId: event.id, submittedBy: user.name, slots, leader: { value: leader, expected: loaded.leader }, publish },
       `${publish ? "Lineup + publish" : "Lineup"} · ${event.title}`,
     );
-    toast.success(
-      publish ? "Saved and marked to publish — tap Sync to send it to the sheet" : "Saved on this phone — tap Sync to send it to the sheet",
-    );
+    toast.success(`${publish ? "Saved and published" : "Lineup saved"}${savedNote()}`);
     initialized.current = false;
     router.push(`/events/${event.id}`);
   };

@@ -5,12 +5,13 @@ import { CloudDownload, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
 import { useSync, useSyncState } from "@/hooks/queries";
-import { loadLocal } from "@/lib/offline/store";
+import { getSnapshot, loadLocal } from "@/lib/offline/store";
 
 /**
- * Loads this device's saved lineups on start. If the device has never synced
- * (first sign-in), shows a one-time "Download lineups" screen instead of the
- * app — after that, nothing downloads until the user taps Sync.
+ * Loads this device's saved lineups on start, then syncs automatically
+ * whenever there is internet: when the app opens online, and the moment the
+ * connection comes back. Offline, everything keeps working from the phone and
+ * changes wait in the outbox. The Sync button still works any time.
  */
 export function SyncBootstrap({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -19,7 +20,23 @@ export function SyncBootstrap({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     loadLocal(qc);
-  }, [qc]);
+
+    const autoSync = async () => {
+      if (!navigator.onLine) return;
+      // A patchy connection can drop and return many times a minute; don't sync on every blip.
+      const last = getSnapshot().lastSyncedAt;
+      if (last && Date.now() - last < 20_000 && getSnapshot().outbox.length === 0) return;
+      const r = await sync();
+      // Stay quiet when all is well; only speak up when something needs attention.
+      if (r.failed > 0)
+        toast.warning(`${r.failed} change${r.failed === 1 ? "" : "s"} couldn't be saved — tap the badge next to Sync to review`);
+      else if (r.sent > 0) toast.success(`Back online — ${r.sent} change${r.sent === 1 ? "" : "s"} sent to the sheet`);
+    };
+
+    void autoSync();
+    window.addEventListener("online", autoSync);
+    return () => window.removeEventListener("online", autoSync);
+  }, [qc, sync]);
 
   if (!loaded || hasData) return children;
 
@@ -30,8 +47,8 @@ export function SyncBootstrap({ children }: { children: ReactNode }) {
       </span>
       <h1 className="mt-4 text-xl font-semibold">Download the lineups</h1>
       <p className="mt-1 text-muted-foreground">
-        The app keeps everything on this phone so it works without internet. Download once now; after that, tap <strong>Sync</strong>{" "}
-        whenever you want the latest.
+        The app keeps everything on this phone so it works without internet. It downloads automatically when you&apos;re online — connect to
+        the internet, or tap below.
       </p>
       {lastError && !syncing && <p className="mt-3 rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{lastError}</p>}
       <button

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { songSchema } from "@/lib/validation";
+import { savedNote } from "@/lib/offline/sync";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,7 +56,7 @@ function SongForm({ song, titleEditable, onDone }: { song: Song; titleEditable: 
           return;
         }
         queueChange({ kind: "song", song: parsed.data }, `Song · ${parsed.data.title}`);
-        toast.success("Song saved on this phone — tap Sync to add it to the library");
+        toast.success(`Song saved${savedNote()}`);
         onDone();
       }}
     >

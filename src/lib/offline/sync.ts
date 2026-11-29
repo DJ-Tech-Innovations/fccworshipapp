@@ -74,6 +74,27 @@ function warmPages(role: Role) {
 }
 
 let running: Promise<SyncResult> | null = null;
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * After a change is saved on the phone: if there's internet, sync about a
+ * second later (quick edits in a row go up together). Offline, the change
+ * simply waits; it goes up automatically when the connection returns.
+ */
+export function syncSoon(qc: QueryClient, role: Role, onFailed?: (r: SyncResult) => void) {
+  if (typeof navigator === "undefined" || !navigator.onLine) return;
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    pushTimer = null;
+    const r = await runSync(qc, role);
+    if (r.error || r.failed > 0) onFailed?.(r);
+  }, 1200);
+}
+
+/** Wording for "saved" messages: offline edits wait for the connection. */
+export function savedNote(): string {
+  return typeof navigator !== "undefined" && !navigator.onLine ? " — saved on this phone, it'll sync when you're back online" : "";
+}
 
 export function runSync(qc: QueryClient, role: Role): Promise<SyncResult> {
   if (running) return running;
@@ -83,7 +104,7 @@ export function runSync(qc: QueryClient, role: Role): Promise<SyncResult> {
     let failed = 0;
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine)
-        throw new SyncAbort("You're offline. Connect to the internet, then tap Sync.");
+        throw new SyncAbort("You're offline. Your changes are safe on this phone and will sync when you're back online.");
 
       // 1) Send queued changes, oldest first. Stop on network trouble; keep anything that fails.
       for (const item of [...getSnapshot().outbox]) {

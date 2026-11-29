@@ -76,11 +76,12 @@ export function NewEventView() {
         return;
       }
       setResult(res.data);
-      if (res.data.created.length)
+      if (res.data.created.length) {
         toast.success(
-          `Added ${res.data.created.length} service${res.data.created.length === 1 ? "" : "s"} to the sheet — tap Sync to load them`,
+          `Added ${res.data.created.length} service${res.data.created.length === 1 ? "" : "s"} to the sheet — syncing them to this phone now`,
         );
-      else toast.info("Nothing new to add — those services already exist.");
+        void sync();
+      } else toast.info("Nothing new to add — those services already exist.");
     });
   };
 

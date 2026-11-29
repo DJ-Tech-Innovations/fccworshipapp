@@ -9,6 +9,7 @@ import { AvailabilityPicker } from "@/components/availability/availability-picke
 import { TeamSummary } from "@/components/availability/team-summary";
 import { DoneBadge, EmptyState, EventTypeBadge, LinkButton, Panel, StatusBadge } from "@/components/app/bits";
 import { isDone } from "@/lib/queries";
+import { savedNote } from "@/lib/offline/sync";
 import { useCan, useSessionUser } from "@/components/app/session-context";
 import { ChordsPanel } from "@/components/lineup/chords-panel";
 import { DateTile } from "@/components/lineup/event-card";
@@ -35,7 +36,7 @@ export function EventDetailView() {
 
   const setStatus = (status: "draft" | "published", title: string) => {
     queueChange({ kind: "status", eventId: id, status }, `${status === "published" ? "Publish" : "Unpublish"} · ${title}`);
-    toast.success(status === "published" ? "Marked as published — tap Sync to publish it" : "Moved back to draft — tap Sync to save");
+    toast.success(`${status === "published" ? "Published" : "Moved back to draft"}${savedNote()}`);
   };
 
   if (isPending) {

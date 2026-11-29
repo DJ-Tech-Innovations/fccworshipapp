@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/app/bits";
 import { useCan } from "@/components/app/session-context";
 import { Switch } from "@/components/ui/switch";
 import { useQueueChange } from "@/hooks/queries";
+import { savedNote } from "@/lib/offline/sync";
 import type { LineupSlot, Song } from "@/lib/db/types";
 import { lyricsFromChordPro, splitSlides } from "@/lib/lyrics";
 import { findSong } from "@/lib/queries";
@@ -26,7 +27,7 @@ function SlidesReadyToggle({ slot, eventId, locked }: { slot: LineupSlot; eventI
   const queueChange = useQueueChange();
   const toggle = (ready: boolean) => {
     queueChange({ kind: "slides", eventId, slotId: slot.id, ready }, `Slides ${ready ? "ready" : "not ready"} · ${slot.song_title}`);
-    toast.success(`${ready ? "Marked slides ready" : "Marked slides not ready"} — tap Sync to send it`);
+    toast.success(`${ready ? "Marked slides ready" : "Marked slides not ready"}${savedNote()}`);
   };
 
   return (
