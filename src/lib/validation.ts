@@ -79,6 +79,7 @@ export const createEventsSchema = z.discriminatedUnion("mode", [
   }),
   z.object({ mode: z.literal("special"), date: isoDateSchema, title: shortText(80).min(2, "Give the service a name") }),
   z.object({ mode: z.literal("sundays"), year: z.number().int().min(2024).max(2100) }),
+  z.object({ mode: z.literal("sundays-month"), year: z.number().int().min(2024).max(2100), month: z.number().int().min(1).max(12) }),
   z.object({ mode: z.literal("sambang-gabi"), year: z.number().int().min(2024).max(2100) }),
 ]);
 

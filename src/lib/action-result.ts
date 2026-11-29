@@ -27,6 +27,11 @@ export function toActionError(err: unknown): ActionResult<never> {
   if (err instanceof ForbiddenError) return fail(err.message, "forbidden");
   if (err instanceof UnauthorizedError) return fail(err.message, "unauthorized");
   if (err instanceof NotFoundError) return fail(err.message, "not_found");
+  // Connection/script problems carry a message that says what to fix.
+  if (err instanceof Error && err.name === "SheetsConnectionError") {
+    console.error("[sheets]", err.message);
+    return fail(err.message);
+  }
   if (err instanceof StructureError) {
     console.error("[sheet-structure]", err.message);
     return fail("The spreadsheet layout changed unexpectedly. Ask the Worship Director to check the sheet, then try again.");

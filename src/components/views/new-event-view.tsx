@@ -9,13 +9,13 @@ import { PageHeader, Panel } from "@/components/app/bits";
 import { useOnline } from "@/components/app/offline-banner";
 import { Input } from "@/components/ui/input";
 import { useEvents, useSync, useSyncState } from "@/hooks/queries";
-import { SAMBANG_GABI_END_DAY, SAMBANG_GABI_START_DAY } from "@/lib/constants";
+import { MONTH_NAMES, SAMBANG_GABI_END_DAY, SAMBANG_GABI_START_DAY } from "@/lib/constants";
 import type { CreateEventsResult } from "@/lib/db/events-create";
-import { allSundaysOfYear, dayOfWeek, formatLongDate, isIsoDate, parseIsoDate, todayManila, toIsoDate } from "@/lib/time";
+import { allSundaysOfYear, dayOfWeek, formatLongDate, formatShortDate, isIsoDate, parseIsoDate, toIsoDate, todayManila } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 type Mode = "single" | "special" | "bulk";
-type Bulk = "sundays" | "sambang-gabi";
+type Bulk = "sundays-month" | "sundays" | "sambang-gabi";
 
 const inputCls = "mt-1 h-12 rounded-xl text-base";
 
@@ -30,8 +30,10 @@ export function NewEventView() {
   const [singleType, setSingleType] = useState<"Sunday Service" | "Sambang Gabi">("Sunday Service");
   const [occasion, setOccasion] = useState("");
   const [specialTitle, setSpecialTitle] = useState("");
-  const [bulk, setBulk] = useState<Bulk>("sundays");
-  const [year, setYear] = useState(thisYear + 1);
+  const thisMonth = parseIsoDate(todayManila()).month;
+  const [bulk, setBulk] = useState<Bulk>("sundays-month");
+  const [year, setYear] = useState(thisYear);
+  const [month, setMonth] = useState(thisMonth);
   const [result, setResult] = useState<CreateEventsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -42,12 +44,14 @@ export function NewEventView() {
     () =>
       bulk === "sundays"
         ? allSundaysOfYear(year)
-        : Array.from({ length: SAMBANG_GABI_END_DAY - SAMBANG_GABI_START_DAY + 1 }, (_, i) =>
-            toIsoDate(year, 12, SAMBANG_GABI_START_DAY + i),
-          ),
-    [bulk, year],
+        : bulk === "sundays-month"
+          ? allSundaysOfYear(year).filter((d) => parseIsoDate(d).month === month)
+          : Array.from({ length: SAMBANG_GABI_END_DAY - SAMBANG_GABI_START_DAY + 1 }, (_, i) =>
+              toIsoDate(year, 12, SAMBANG_GABI_START_DAY + i),
+            ),
+    [bulk, year, month],
   );
-  const bulkType = bulk === "sundays" ? "Sunday Service" : "Sambang Gabi";
+  const bulkType = bulk === "sambang-gabi" ? "Sambang Gabi" : "Sunday Service";
   const bulkNew = bulkDates.filter((d) => !existing.has(`${d}|${bulkType}`));
 
   const warnings: string[] = [];
@@ -60,15 +64,31 @@ export function NewEventView() {
     if (existing.has(`${date}|${singleType}`)) warnings.push("A service of this type already exists on that date.");
   }
 
+  // What's still missing, explained instead of silently greying out the button.
+  const missing =
+    mode !== "bulk" && !isIsoDate(date)
+      ? "Pick a date first (tap the calendar icon in the Date box)."
+      : mode === "special" && specialTitle.trim().length < 2
+        ? "Give the special service a name."
+        : mode === "bulk" && bulkNew.length === 0
+          ? "All of these services already exist — nothing new to add."
+          : null;
+
   const submit = () => {
-    setError(null);
     setResult(null);
+    if (missing) {
+      setError(missing);
+      return;
+    }
+    setError(null);
     const payload =
       mode === "single"
         ? { mode: "single", date, eventType: singleType, title: singleType === "Sunday Service" ? occasion || undefined : undefined }
         : mode === "special"
           ? { mode: "special", date, title: specialTitle }
-          : { mode: bulk, year };
+          : bulk === "sundays-month"
+            ? { mode: bulk, year, month }
+            : { mode: bulk, year };
     start(async () => {
       const res = await createEventsAction(payload);
       if (!res.ok) {
@@ -121,7 +141,7 @@ export function NewEventView() {
           <>
             <label className="block text-sm font-medium">
               Date
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              <Input type="date" value={date} onChange={(e) => (setDate(e.target.value), setError(null))} className={inputCls} />
             </label>
             <label className="block text-sm font-medium">
               Type
@@ -157,7 +177,7 @@ export function NewEventView() {
             </label>
             <label className="block text-sm font-medium">
               Date
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              <Input type="date" value={date} onChange={(e) => (setDate(e.target.value), setError(null))} className={inputCls} />
             </label>
           </>
         )}
@@ -168,6 +188,7 @@ export function NewEventView() {
               <legend className="mb-1 text-sm font-medium">What to add</legend>
               {(
                 [
+                  ["sundays-month", "All Sundays of a month"],
                   ["sundays", "All Sundays of the year"],
                   ["sambang-gabi", "Sambang Gabi (Dec 14–23)"],
                 ] as const
@@ -191,22 +212,46 @@ export function NewEventView() {
                 </label>
               ))}
             </fieldset>
-            <label className="block text-sm font-medium">
-              Year
-              <select
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
-              >
-                {[thisYear, thisYear + 1, thisYear + 2].map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className={cn("grid gap-3", bulk === "sundays-month" && "grid-cols-2")}>
+              {bulk === "sundays-month" && (
+                <label className="block text-sm font-medium">
+                  Month
+                  <select
+                    value={month}
+                    onChange={(e) => setMonth(Number(e.target.value))}
+                    className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
+                  >
+                    {MONTH_NAMES.map((m, i) => (
+                      <option key={m} value={i + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="block text-sm font-medium">
+                Year
+                <select
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
+                >
+                  {[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <p className="rounded-xl bg-muted px-3 py-2 text-sm">
-              {bulkNew.length} new of {bulkDates.length} {bulk === "sundays" ? "Sundays" : "nights"}
+              {bulkNew.length} new of {bulkDates.length} {bulk === "sambang-gabi" ? "nights" : "Sundays"}
+              {bulk !== "sambang-gabi" &&
+                bulkNew.length > 0 &&
+                `: ${bulkNew
+                  .map((d) => formatShortDate(d))
+                  .join(", ")
+                  .slice(0, 200)}`}
               {bulkNew.length < bulkDates.length && ` (${bulkDates.length - bulkNew.length} already exist and will be skipped)`}.
             </p>
           </>
@@ -226,18 +271,17 @@ export function NewEventView() {
         <button
           type="button"
           onClick={submit}
-          disabled={
-            pending ||
-            !online ||
-            (mode !== "bulk" && !isIsoDate(date)) ||
-            (mode === "special" && specialTitle.trim().length < 2) ||
-            (mode === "bulk" && bulkNew.length === 0)
-          }
+          disabled={pending || !online}
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-50"
         >
           {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {mode === "bulk" ? `Add ${bulkNew.length} services` : "Add service"}
         </button>
+        {!online && (
+          <p className="text-center text-sm text-muted-foreground">
+            You&apos;re offline. Creating services changes the sheet, so it needs internet.
+          </p>
+        )}
         {pending && mode === "bulk" && (
           <p className="text-center text-sm text-muted-foreground">Formatting the sheet — this can take a few seconds…</p>
         )}

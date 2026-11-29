@@ -89,6 +89,11 @@ export async function createEventsAction(input: unknown): Promise<ActionResult<C
       case "sundays":
         inputs = allSundaysOfYear(data.year).map((date) => ({ date, eventType: "Sunday Service" as const }));
         break;
+      case "sundays-month":
+        inputs = allSundaysOfYear(data.year)
+          .filter((date) => Number(date.slice(5, 7)) === data.month)
+          .map((date) => ({ date, eventType: "Sunday Service" as const }));
+        break;
       case "sambang-gabi":
         inputs = Array.from({ length: SAMBANG_GABI_END_DAY - SAMBANG_GABI_START_DAY + 1 }, (_, i) => ({
           date: toIsoDate(data.year, 12, SAMBANG_GABI_START_DAY + i),

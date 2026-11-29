@@ -80,6 +80,12 @@ export interface AppendContext {
     /** Pixel heights: [banner, ...gap rows] and [header, 6 slots, spacer]. */
     bannerHeights: (number | null)[];
     blockHeights: (number | null)[];
+    /** Frozen columns on "Song Lineup" (merges can't cross them, so they're lifted while adding). */
+    frozenColumnCount?: number;
+    /** Existing blocks (header row + date), so new services go in date order. */
+    blocks?: { headerRow: number; date: string }[];
+    /** Existing month banner rows. */
+    bannerRows?: { row: number; label: string }[];
   };
   events: {
     sheetId: number;
@@ -153,89 +159,144 @@ function growRequest(sheetId: number, rowCount: number, neededLastRow: number): 
 export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now: string = nowManilaIso()): AppendPlan {
   const sl = ctx.songLineup;
   const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+  for (const ev of sorted) if (ev.slotIds.length !== BLOCK.slotCount) throw new Error("Each event needs exactly 6 slot ids");
+  if (sorted.length === 0) return { requests: [], placements: [], bannersAdded: [] };
+
   const blockRows = 1 + BLOCK.slotCount + 1; // header + slots + spacer
+  const bannerRows = 1 + sl.bannerGap;
+  // After the spacer that follows the last block. Anything below that (the
+  // "Salamat po!" footer) is pushed down by inserting rows.
+  const end = sl.lastBlockEndRow + 2;
+  const blocks = [...(sl.blocks ?? [])].sort((a, b) => a.headerRow - b.headerRow);
+  const bannerAt = new Map((sl.bannerRows ?? []).map((b) => [b.row, b.label]));
+
+  /**
+   * Where a new service's rows go (a row of the sheet as it is now): just
+   * before the first existing block with a later date — but if that block is
+   * the first of a different month, before that month's banner.
+   */
+  const anchorFor = (date: string): number => {
+    const next = blocks.find((b) => b.date > date);
+    if (!next) return end;
+    for (let r = next.headerRow - 1; r >= next.headerRow - 1 - sl.bannerGap; r--) {
+      const label = bannerAt.get(r);
+      if (label) return label === monthBannerLabel(date) ? next.headerRow : r;
+    }
+    return next.headerRow;
+  };
+
+  // Month banners are decided in date order across everything being added.
   const banners = new Set(sl.existingBanners);
   const bannersAdded: string[] = [];
-
-  const formatReqs: sheets_v4.Schema$Request[] = [];
-  const valueReqs: sheets_v4.Schema$Request[] = [];
-  const placements: Placement[] = [];
-
-  // Start right after the spacer that follows the last block. Anything below
-  // that (the "Salamat po!" footer) is pushed down by inserting rows.
-  const start = sl.lastBlockEndRow + 2;
-  let cursor = start;
-  let eventsRow = ctx.events.lastRow + 1;
-  let lineupRow = ctx.lineup.lastRow + 1;
-
-  const eventsRowsData: sheets_v4.Schema$RowData[] = [];
-  const lineupRowsData: sheets_v4.Schema$RowData[] = [];
-
-  for (const ev of sorted) {
-    if (ev.slotIds.length !== BLOCK.slotCount) throw new Error("Each event needs exactly 6 slot ids");
+  const items = sorted.map((ev) => {
     const label = monthBannerLabel(ev.date);
-    if (!banners.has(label) && sl.templateBannerRow) {
-      const bannerRows = 1 + sl.bannerGap;
-      formatReqs.push(
+    const banner = !banners.has(label) && sl.templateBannerRow !== null;
+    if (banner) {
+      banners.add(label);
+      bannersAdded.push(label);
+    }
+    return { ev, label, banner, anchor: anchorFor(ev.date) };
+  });
+  const groups = new Map<number, typeof items>();
+  for (const it of items) groups.set(it.anchor, [...(groups.get(it.anchor) ?? []), it]);
+
+  // Insert bottom-up so earlier insertions never move the rows still to come.
+  const inserted: { anchor: number; size: number }[] = [];
+  const shifted = (row: number) => row + inserted.filter((c) => c.anchor <= row).reduce((n, c) => n + c.size, 0);
+  const growReqs: sheets_v4.Schema$Request[] = [];
+  const slReqs: sheets_v4.Schema$Request[] = [];
+  const headerAtInsert = new Map<string, { row: number; anchor: number }>();
+
+  for (const anchor of [...groups.keys()].sort((a, b) => b - a)) {
+    const group = groups.get(anchor)!;
+    const size = group.reduce((n, it) => n + (it.banner ? bannerRows : 0) + blockRows, 0);
+    const insertRows: sheets_v4.Schema$Request = {
+      insertDimension: {
+        range: { sheetId: sl.sheetId, dimension: "ROWS", startIndex: anchor - 1, endIndex: anchor - 1 + size },
+        inheritFromBefore: false,
+      },
+    };
+    if (anchor !== end || sl.lastUsedRow >= end) slReqs.push(insertRows);
+    else growReqs.push(...growRequest(sl.sheetId, sl.rowCount, end + size - 1));
+    inserted.push({ anchor, size });
+
+    let cursor = anchor;
+    for (const it of group) {
+      if (it.banner && sl.templateBannerRow) {
+        slReqs.push(
+          {
+            copyPaste: {
+              source: gridRange(sl.sheetId, shifted(sl.templateBannerRow), bannerRows),
+              destination: gridRange(sl.sheetId, cursor, bannerRows),
+              pasteType: "PASTE_FORMAT",
+            },
+          },
+          { unmergeCells: { range: gridRange(sl.sheetId, cursor, 1) } },
+          { mergeCells: { range: gridRange(sl.sheetId, cursor, 1), mergeType: "MERGE_ALL" } },
+          ...heightRequests(sl.sheetId, cursor, sl.bannerHeights),
+          {
+            updateCells: {
+              start: { sheetId: sl.sheetId, rowIndex: cursor - 1, columnIndex: 0 },
+              rows: [{ values: [text(it.label)] }],
+              fields: "userEnteredValue",
+            },
+          },
+        );
+        cursor += bannerRows;
+      }
+      slReqs.push(
         {
           copyPaste: {
-            source: gridRange(sl.sheetId, sl.templateBannerRow, bannerRows),
-            destination: gridRange(sl.sheetId, cursor, bannerRows),
+            source: gridRange(sl.sheetId, shifted(sl.templateHeaderRow), blockRows),
+            destination: gridRange(sl.sheetId, cursor, blockRows),
             pasteType: "PASTE_FORMAT",
           },
         },
         { unmergeCells: { range: gridRange(sl.sheetId, cursor, 1) } },
-        { mergeCells: { range: gridRange(sl.sheetId, cursor, 1), mergeType: "MERGE_ALL" } },
-        ...heightRequests(sl.sheetId, cursor, sl.bannerHeights),
+        {
+          mergeCells: {
+            range: gridRange(sl.sheetId, cursor, 1, BLOCK.titleMerge.start, BLOCK.titleMerge.end),
+            mergeType: "MERGE_ALL",
+          },
+        },
+        {
+          mergeCells: {
+            range: gridRange(sl.sheetId, cursor, 1, BLOCK.leaderInputMerge.start, BLOCK.leaderInputMerge.end),
+            mergeType: "MERGE_ALL",
+          },
+        },
+        ...heightRequests(sl.sheetId, cursor, sl.blockHeights),
+        {
+          updateCells: {
+            start: { sheetId: sl.sheetId, rowIndex: cursor - 1, columnIndex: 0 },
+            rows: [
+              { values: [text(it.ev.headerText), blank, blank, blank, text(BLOCK.leaderLabel)] },
+              ...SLOT_NAMES.map((name) => ({ values: [text(name)] })),
+            ],
+            fields: "userEnteredValue",
+          },
+        },
       );
-      valueReqs.push({
-        updateCells: {
-          start: { sheetId: sl.sheetId, rowIndex: cursor - 1, columnIndex: 0 },
-          rows: [{ values: [text(label)] }],
-          fields: "userEnteredValue",
-        },
-      });
-      banners.add(label);
-      bannersAdded.push(label);
-      cursor += bannerRows;
+      headerAtInsert.set(it.ev.id, { row: cursor, anchor });
+      cursor += blockRows;
     }
+  }
 
-    const headerRow = cursor;
+  // Final row of each new block, after the insertions made above it.
+  const finalHeaderRow = (id: string) => {
+    const at = headerAtInsert.get(id)!;
+    return at.row + inserted.filter((c) => c.anchor < at.anchor).reduce((n, c) => n + c.size, 0);
+  };
+
+  const placements: Placement[] = [];
+  const eventsRowsData: sheets_v4.Schema$RowData[] = [];
+  const lineupRowsData: sheets_v4.Schema$RowData[] = [];
+  let eventsRow = ctx.events.lastRow + 1;
+  let lineupRow = ctx.lineup.lastRow + 1;
+
+  for (const { ev } of items) {
+    const headerRow = finalHeaderRow(ev.id);
     const slotRows = Array.from({ length: BLOCK.slotCount }, (_, i) => headerRow + 1 + i);
-    formatReqs.push(
-      {
-        copyPaste: {
-          source: gridRange(sl.sheetId, sl.templateHeaderRow, blockRows),
-          destination: gridRange(sl.sheetId, headerRow, blockRows),
-          pasteType: "PASTE_FORMAT",
-        },
-      },
-      { unmergeCells: { range: gridRange(sl.sheetId, headerRow, 1) } },
-      {
-        mergeCells: {
-          range: gridRange(sl.sheetId, headerRow, 1, BLOCK.titleMerge.start, BLOCK.titleMerge.end),
-          mergeType: "MERGE_ALL",
-        },
-      },
-      {
-        mergeCells: {
-          range: gridRange(sl.sheetId, headerRow, 1, BLOCK.leaderInputMerge.start, BLOCK.leaderInputMerge.end),
-          mergeType: "MERGE_ALL",
-        },
-      },
-      ...heightRequests(sl.sheetId, headerRow, sl.blockHeights),
-    );
-    valueReqs.push({
-      updateCells: {
-        start: { sheetId: sl.sheetId, rowIndex: headerRow - 1, columnIndex: 0 },
-        rows: [
-          { values: [text(ev.headerText), blank, blank, blank, text(BLOCK.leaderLabel)] },
-          ...SLOT_NAMES.map((name) => ({ values: [text(name)] })),
-        ],
-        fields: "userEnteredValue",
-      },
-    });
-
     const { year } = parseIsoDate(ev.date);
     const leaderTarget = { col: BLOCK.leaderInputMerge.start, row: headerRow };
     const leaderFormula = ctx.events.leaderTemplate
@@ -283,30 +344,24 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
     placements.push({ eventId: ev.id, headerRow, slotRows, eventsRow, lineupRows });
     eventsRow += 1;
     lineupRow += BLOCK.slotCount;
-    cursor += blockRows;
   }
 
-  if (placements.length === 0) return { requests: [], placements, bannersAdded };
-
-  const addedRows = cursor - start;
-  const hasTrailingContent = sl.lastUsedRow >= start;
-  const songLineupRoom: sheets_v4.Schema$Request[] = hasTrailingContent
-    ? [
-        {
-          insertDimension: {
-            range: { sheetId: sl.sheetId, dimension: "ROWS", startIndex: start - 1, endIndex: start - 1 + addedRows },
-            inheritFromBefore: false,
-          },
-        },
-      ]
-    : growRequest(sl.sheetId, sl.rowCount, cursor);
+  // Block headers merge A:D, which can't cross a frozen column: unfreeze while
+  // adding, then freeze again exactly as it was.
+  const frozenCols = sl.frozenColumnCount ?? 0;
+  const freeze = (count: number): sheets_v4.Schema$Request => ({
+    updateSheetProperties: {
+      properties: { sheetId: sl.sheetId, gridProperties: { frozenColumnCount: count } },
+      fields: "gridProperties.frozenColumnCount",
+    },
+  });
 
   const requests: sheets_v4.Schema$Request[] = [
-    ...songLineupRoom,
+    ...(frozenCols > 0 ? [freeze(0)] : []),
+    ...growReqs,
     ...growRequest(ctx.events.sheetId, ctx.events.rowCount, eventsRow - 1),
     ...growRequest(ctx.lineup.sheetId, ctx.lineup.rowCount, lineupRow - 1),
-    ...formatReqs,
-    ...valueReqs,
+    ...slReqs,
     {
       updateCells: {
         start: { sheetId: ctx.events.sheetId, rowIndex: ctx.events.lastRow, columnIndex: 0 },
@@ -321,6 +376,7 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
         fields: "userEnteredValue",
       },
     },
+    ...(frozenCols > 0 ? [freeze(frozenCols)] : []),
   ];
   return { requests, placements, bannersAdded };
 }

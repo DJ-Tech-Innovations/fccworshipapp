@@ -73,7 +73,9 @@ function scriptTransport(url: string, secret: string): SheetsTransport {
       );
     }
     if (!reply.ok) {
-      const known = reply.error ? SCRIPT_ERRORS[reply.error] : undefined;
+      const known = reply.error
+        ? (SCRIPT_ERRORS[reply.error] ?? (reply.error.startsWith("Unsupported change") ? SCRIPT_ERRORS["unknown-action"] : undefined))
+        : undefined;
       throw new SheetsConnectionError(known ?? `The Apps Script reported an error: ${reply.error ?? "unknown"}`);
     }
     return reply.data as T;

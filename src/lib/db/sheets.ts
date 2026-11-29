@@ -15,6 +15,8 @@ export interface SheetProps {
   hidden: boolean;
   rowCount: number;
   columnCount: number;
+  frozenRowCount: number;
+  frozenColumnCount: number;
 }
 
 type Render = "FORMATTED_VALUE" | "FORMULA" | "UNFORMATTED_VALUE";
@@ -27,7 +29,7 @@ export async function getSheetProps(force = false): Promise<Record<string, Sheet
   const res = await (
     await sheetsTransport()
   ).get({
-    fields: "sheets.properties(sheetId,title,hidden,gridProperties(rowCount,columnCount))",
+    fields: "sheets.properties(sheetId,title,hidden,gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount))",
   });
   const sheets: Record<string, SheetProps> = {};
   for (const s of res.sheets ?? []) {
@@ -39,6 +41,8 @@ export async function getSheetProps(force = false): Promise<Record<string, Sheet
       hidden: Boolean(p.hidden),
       rowCount: p.gridProperties?.rowCount ?? 1000,
       columnCount: p.gridProperties?.columnCount ?? 26,
+      frozenRowCount: p.gridProperties?.frozenRowCount ?? 0,
+      frozenColumnCount: p.gridProperties?.frozenColumnCount ?? 0,
     };
   }
   propsCache = { at: Date.now(), sheets };

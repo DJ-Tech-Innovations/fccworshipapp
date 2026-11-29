@@ -73,6 +73,7 @@ async function loadAppendContext(): Promise<{ ctx: AppendContext; existing: Line
     songLineup: {
       sheetId: slProps.sheetId,
       rowCount: slProps.rowCount,
+      frozenColumnCount: slProps.frozenColumnCount,
       lastUsedRow,
       lastBlockEndRow: templateHeaderRow + BLOCK.slotCount,
       existingBanners: banners.map((b) => b.label),
@@ -81,6 +82,10 @@ async function loadAppendContext(): Promise<{ ctx: AppendContext; existing: Line
       bannerGap,
       blockHeights: heights(0, BLOCK.slotCount + 2),
       bannerHeights: templateBanner ? heights(1, bannerGap + 1) : [],
+      blocks: Object.values(map.events)
+        .filter((e) => e.headerRow > 0)
+        .map((e) => ({ headerRow: e.headerRow, date: e.date })),
+      bannerRows: banners,
     },
     events: {
       sheetId: evProps.sheetId,

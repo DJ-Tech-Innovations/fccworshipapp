@@ -1,4 +1,4 @@
-import { MONTH_NAMES, SLOT_FIELDS, type EventStatus, type SlotField } from "../constants";
+import { MONTH_NAMES, SLOT_FIELDS, SLOT_NAMES, type EventStatus, type SlotField } from "../constants";
 import { isIsoDate, nowManilaIso, parseIsoDate } from "../time";
 import { type CellRef, cellToA1, indexToCol, quoteSheet, rangeA1 } from "./a1";
 import { invalidate, TAGS } from "./cache";
@@ -108,7 +108,12 @@ export async function saveSlots(eventId: string, patches: SlotPatch[], submitted
     const changedSlots: number[] = [];
     targets.forEach(({ patch, cells }, i) => {
       const current = readSlot(grids, 3 + i * (SLOT_FIELDS.length + 1));
-      if (canon(current.label) !== canon(cells.slot)) {
+      // The row must be this slot's row. The name may differ between tabs (e.g. the
+      // Lineup tab renamed to "Lord Supper Song" while Song Lineup still says
+      // "Last Supper Song"), so accept either that name or the standard name for
+      // this slot position.
+      const standard = SLOT_NAMES[patch.slotOrder - 1];
+      if (canon(current.label) !== canon(cells.slot) && (!standard || canon(current.label) !== canon(standard))) {
         throw new StructureError(`Row ${cells.refs.song_title.row} on "Song Lineup" is not "${cells.slot}".`);
       }
       for (const f of SLOT_FIELDS) {

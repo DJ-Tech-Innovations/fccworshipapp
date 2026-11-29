@@ -214,12 +214,81 @@ describe("buildAppendPlan", () => {
       [spec("e1", "2028-01-02"), spec("e2", "2028-01-09")],
       "NOW",
     );
-    expect(plan.requests[0].insertDimension).toEqual({
+    expect(plan.requests.find((r) => r.insertDimension)?.insertDimension).toEqual({
       range: { sheetId: SL, dimension: "ROWS", startIndex: 517, endIndex: 533 },
       inheritFromBefore: false,
     });
     expect(plan.requests.some((r) => r.appendDimension?.sheetId === SL)).toBe(false);
     expect(plan.placements.map((p) => p.headerRow)).toEqual([518, 526]);
+  });
+
+  describe("date order", () => {
+    // Banner DECEMBER 2026 (9), Dec 14 (10), Dec 15 (18), banner JANUARY 2027 (26),
+    // Jan 3 (27, last block, ends 33), spacer 34, footer 35.
+    const ordered = () =>
+      ctx({
+        templateHeaderRow: 27,
+        lastBlockEndRow: 33,
+        lastUsedRow: 35,
+        rowCount: 600,
+        existingBanners: ["DECEMBER 2026", "JANUARY 2027"],
+        blocks: [
+          { headerRow: 10, date: "2026-12-14" },
+          { headerRow: 18, date: "2026-12-15" },
+          { headerRow: 27, date: "2027-01-03" },
+        ],
+        bannerRows: [
+          { row: 9, label: "DECEMBER 2026" },
+          { row: 26, label: "JANUARY 2027" },
+        ],
+      });
+    const inserts = (plan: ReturnType<typeof buildAppendPlan>) =>
+      plan.requests
+        .filter((r) => r.insertDimension)
+        .map((r) => [
+          r.insertDimension!.range!.startIndex! + 1,
+          r.insertDimension!.range!.endIndex! - r.insertDimension!.range!.startIndex!,
+        ]);
+
+    it("puts each service at its date: after its month banner, before the next month's banner, or at the end", () => {
+      const plan = buildAppendPlan(
+        ordered(),
+        [spec("jan10", "2027-01-10"), spec("dec6", "2026-12-06"), spec("dec27", "2026-12-27")],
+        "NOW",
+      );
+      // Inserted bottom-up: end (35), before the JANUARY banner (26), right after the DECEMBER banner (10).
+      expect(inserts(plan)).toEqual([
+        [35, 8],
+        [26, 8],
+        [10, 8],
+      ]);
+      expect(plan.bannersAdded).toEqual([]);
+      // Final rows: Dec 6 at 10; Dec 27 at 26 + 8 = 34; Jan 10 at 35 + 16 = 51 (after Jan 3, which moved to 43).
+      const at = Object.fromEntries(plan.placements.map((p) => [p.eventId, p.headerRow]));
+      expect(at).toEqual({ dec6: 10, dec27: 34, jan10: 51 });
+      // Events/Lineup formulas point at the final rows.
+      const [eventsRows] = cellsFor(plan.requests, EV);
+      const leader = (i: number) => eventsRows.rows![i].values![HEADERS.events.indexOf("worship_leader")].userEnteredValue?.formulaValue;
+      expect([leader(0), leader(1), leader(2)].map((f) => parseFormulaTarget(f, "Song Lineup")?.row)).toEqual([10, 34, 51]);
+    });
+
+    it("copies formatting from the template block wherever earlier inserts moved it", () => {
+      const plan = buildAppendPlan(ordered(), [spec("dec6", "2026-12-06"), spec("dec27", "2026-12-27")], "NOW");
+      const sources = plan.requests.filter((r) => r.copyPaste).map((r) => r.copyPaste!.source!.startRowIndex! + 1);
+      // First paste (Dec 27 chunk at 26) happens after inserting 8 rows at 26 → template 27 is at 35;
+      // second (Dec 6 chunk at 10) after another 8 above it → 43.
+      expect(sources).toEqual([35, 43]);
+    });
+
+    it("adds a missing month's banner at the right place", () => {
+      const plan = buildAppendPlan(ordered(), [spec("nov29", "2026-11-29")], "NOW");
+      expect(plan.bannersAdded).toEqual(["NOVEMBER 2026"]);
+      expect(inserts(plan)).toEqual([[9, 9]]); // before the DECEMBER banner: 1 banner row + 8 block rows
+      expect(plan.placements[0].headerRow).toBe(10);
+      const [banner] = cellsFor(plan.requests, SL);
+      expect(banner.start?.rowIndex).toBe(8);
+      expect(banner.rows![0].values![0].userEnteredValue?.stringValue).toBe("NOVEMBER 2026");
+    });
   });
 
   it("returns no requests for an empty list", () => {

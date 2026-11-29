@@ -106,11 +106,7 @@ function handle(req) {
 
       case "batchUpdate":
         // Adds new service blocks (format, merges, rows) and the hidden app tabs.
-        (req.requests || []).forEach(function (r) {
-          applyRequest(ss, r);
-        });
-        SpreadsheetApp.flush();
-        return { ok: true, data: { replies: [] } };
+        return { ok: true, data: { replies: applyAll(ss, req.requests || []) } };
 
       default:
         return { ok: false, error: "unknown-action" };
@@ -178,7 +174,12 @@ function getInfo(ss, fields, ranges) {
           sheetId: s.getSheetId(),
           title: s.getName(),
           hidden: s.isSheetHidden(),
-          gridProperties: { rowCount: s.getMaxRows(), columnCount: s.getMaxColumns() },
+          gridProperties: {
+            rowCount: s.getMaxRows(),
+            columnCount: s.getMaxColumns(),
+            frozenRowCount: s.getFrozenRows(),
+            frozenColumnCount: s.getFrozenColumns(),
+          },
         },
       };
     }),
@@ -267,36 +268,129 @@ function cellValue(c) {
   return "";
 }
 
-function applyRequest(ss, r) {
+const SUPPORTED = [
+  "addSheet",
+  "insertDimension",
+  "appendDimension",
+  "deleteDimension",
+  "copyPaste",
+  "unmergeCells",
+  "mergeCells",
+  "updateDimensionProperties",
+  "setDataValidation",
+  "updateSheetProperties",
+  "updateCells",
+];
+
+/**
+ * Applies all changes, or none: every change returns how to undo it, and if
+ * any change fails the earlier ones are undone in reverse order, so a failed
+ * attempt never leaves half-added rows behind.
+ */
+function applyAll(ss, requests) {
+  requests.forEach(function (r) {
+    const kind = Object.keys(r)[0];
+    if (SUPPORTED.indexOf(kind) < 0) throw new Error("Unsupported change: " + kind);
+  });
+  const undo = [];
+  const notes = [];
+  try {
+    requests.forEach(function (r) {
+      const u = applyRequest(ss, r, notes);
+      if (u) undo.push(u);
+    });
+    SpreadsheetApp.flush();
+  } catch (err) {
+    for (let i = undo.length - 1; i >= 0; i--) {
+      try {
+        undo[i]();
+      } catch (e) {
+        // Keep undoing the rest.
+      }
+    }
+    SpreadsheetApp.flush();
+    throw err;
+  }
+  return notes;
+}
+
+/** Applies one change and returns a function that undoes it (or null). */
+function applyRequest(ss, r, notes) {
   if (r.addSheet) {
     const p = r.addSheet.properties || {};
     const sheet = ss.insertSheet(p.title, ss.getSheets().length);
     const frozen = p.gridProperties && p.gridProperties.frozenRowCount;
     if (frozen) sheet.setFrozenRows(frozen);
     if (p.hidden) sheet.hideSheet();
-  } else if (r.insertDimension) {
+    return function () {
+      ss.deleteSheet(sheet);
+    };
+  }
+  if (r.insertDimension) {
     const d = r.insertDimension.range;
-    sheetById(ss, d.sheetId || 0).insertRowsBefore(d.startIndex + 1, d.endIndex - d.startIndex);
-  } else if (r.appendDimension) {
+    const sheet = sheetById(ss, d.sheetId || 0);
+    const count = d.endIndex - d.startIndex;
+    sheet.insertRowsBefore(d.startIndex + 1, count);
+    return function () {
+      sheet.deleteRows(d.startIndex + 1, count);
+    };
+  }
+  if (r.appendDimension) {
     const sheet = sheetById(ss, r.appendDimension.sheetId || 0);
-    sheet.insertRowsAfter(sheet.getMaxRows(), r.appendDimension.length);
-  } else if (r.deleteDimension) {
+    const before = sheet.getMaxRows();
+    sheet.insertRowsAfter(before, r.appendDimension.length);
+    return function () {
+      sheet.deleteRows(before + 1, r.appendDimension.length);
+    };
+  }
+  if (r.deleteDimension) {
     const d = r.deleteDimension.range;
     sheetById(ss, d.sheetId || 0).deleteRows(d.startIndex + 1, d.endIndex - d.startIndex);
-  } else if (r.copyPaste) {
-    // PASTE_FORMAT copies colours, borders, fonts and the Key dropdown.
+    return null;
+  }
+  if (r.copyPaste) {
+    // PASTE_FORMAT copies colours, borders, fonts, merges and the Key dropdown.
     gridRange(ss, r.copyPaste.source).copyTo(gridRange(ss, r.copyPaste.destination), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-  } else if (r.unmergeCells) {
+    return null; // only ever pasted into rows this batch inserted
+  }
+  if (r.unmergeCells) {
     gridRange(ss, r.unmergeCells.range).breakApart();
-  } else if (r.mergeCells) {
+    return null;
+  }
+  if (r.mergeCells) {
     gridRange(ss, r.mergeCells.range).merge();
-  } else if (r.updateDimensionProperties) {
+    return null;
+  }
+  if (r.updateDimensionProperties) {
     const d = r.updateDimensionProperties.range;
     const px = r.updateDimensionProperties.properties && r.updateDimensionProperties.properties.pixelSize;
     if (px) sheetById(ss, d.sheetId || 0).setRowHeights(d.startIndex + 1, d.endIndex - d.startIndex, px);
-  } else if (r.setDataValidation) {
+    return null;
+  }
+  if (r.updateSheetProperties) {
+    // Frozen rows/columns: unfrozen while adding blocks (merges can't cross a
+    // frozen column), then frozen again. Re-freezing is best effort.
+    const p = r.updateSheetProperties.properties || {};
+    const g = p.gridProperties || {};
+    const sheet = sheetById(ss, p.sheetId || 0);
+    const before = { rows: sheet.getFrozenRows(), cols: sheet.getFrozenColumns() };
+    const restoring = g.frozenColumnCount > 0 || g.frozenRowCount > 0;
+    try {
+      if (g.frozenRowCount !== undefined) sheet.setFrozenRows(g.frozenRowCount);
+      if (g.frozenColumnCount !== undefined) sheet.setFrozenColumns(g.frozenColumnCount);
+    } catch (err) {
+      if (!restoring) throw err;
+      notes.push("Couldn't re-freeze " + sheet.getName() + ": " + ((err && err.message) || err));
+    }
+    return function () {
+      sheet.setFrozenRows(before.rows);
+      sheet.setFrozenColumns(before.cols);
+    };
+  }
+  if (r.setDataValidation) {
     // Dropdowns, e.g. the Users "role" column listing the roles from the Roles tab.
     const target = gridRange(ss, r.setDataValidation.range);
+    const previous = target.getDataValidations();
     const rule = r.setDataValidation.rule;
     if (!rule) {
       target.clearDataValidations();
@@ -311,16 +405,34 @@ function applyRequest(ss, r) {
       else throw new Error("Unsupported dropdown type: " + c.type);
       target.setDataValidation(builder.setAllowInvalid(!rule.strict).build());
     }
-  } else if (r.updateCells) {
+    return function () {
+      target.setDataValidations(previous);
+    };
+  }
+  if (r.updateCells) {
     const u = r.updateCells;
     const sheet = sheetById(ss, u.start.sheetId || 0);
+    const restores = [];
     (u.rows || []).forEach(function (row, i) {
       const values = (row.values || []).map(cellValue);
-      if (values.length) sheet.getRange(u.start.rowIndex + 1 + i, (u.start.columnIndex || 0) + 1, 1, values.length).setValues([values]);
+      if (!values.length) return;
+      const range = sheet.getRange(u.start.rowIndex + 1 + i, (u.start.columnIndex || 0) + 1, 1, values.length);
+      const formulas = range.getFormulas()[0];
+      const old = range.getValues()[0].map(function (v, j) {
+        return formulas[j] || v;
+      });
+      range.setValues([values]);
+      restores.push(function () {
+        range.setValues([old]);
+      });
     });
-  } else {
-    throw new Error("Unsupported change: " + Object.keys(r).join(", "));
+    return function () {
+      restores.reverse().forEach(function (f) {
+        f();
+      });
+    };
   }
+  throw new Error("Unsupported change: " + Object.keys(r).join(", "));
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
