@@ -4,7 +4,8 @@ import { CalendarCheck, CalendarPlus, Home, ListMusic, Music4, Shield, UserRound
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { BrandMark, RoleBadge } from "@/components/brand";
+import { BrandMark } from "@/components/brand";
+import { RoleBadge } from "@/components/role-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { APP_NAME } from "@/lib/constants";
 import { can } from "@/lib/auth/permissions";
@@ -30,8 +31,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const user = useSessionUser();
   const extra = [
     { href: "/songs", label: "Song history", Icon: Music4, show: true },
-    { href: "/events/new", label: "New service", Icon: CalendarPlus, show: can(user.role, "event:create") },
-    { href: "/admin", label: "Admin", Icon: Shield, show: can(user.role, "users:manage") },
+    { href: "/events/new", label: "New service", Icon: CalendarPlus, show: can(user, "event:create") },
+    { href: "/admin", label: "Admin", Icon: Shield, show: can(user, "users:manage") },
   ].filter((x) => x.show);
 
   return (

@@ -1,6 +1,6 @@
 import type { Role } from "@/lib/constants";
 import type { TeamEntry } from "@/hooks/queries";
-import { RoleBadge } from "@/components/brand";
+import { RoleBadge } from "@/components/role-badge";
 import { cn } from "@/lib/utils";
 
 const GROUPS: { status: TeamEntry["status"]; label: string; dot: string }[] = [

@@ -1,6 +1,11 @@
 "use client";
 
-import { Guitar, Minus, Plus, RotateCcw } from "lucide-react";
+import { Guitar, Minus, PencilLine, Plus, RotateCcw, Save } from "lucide-react";
+import { toast } from "sonner";
+import { useCan, useSessionUser } from "@/components/app/session-context";
+import { useQueueChange } from "@/hooks/queries";
+import { savedNote } from "@/lib/offline/sync";
+import { SongEditorDialog } from "./song-editor-dialog";
 import { useState } from "react";
 import { EmptyState, KeyBadge } from "@/components/app/bits";
 import { parseChordPro, transposeSheet } from "@/lib/chordpro";
@@ -36,7 +41,20 @@ function useStoredNumber(key: string, initial = 0): [number, (n: number) => void
   ];
 }
 
-function SlotChords({ slot, song }: { slot: LineupSlot; song?: Song }) {
+interface SlotChordsProps {
+  slot: LineupSlot;
+  song?: Song;
+  eventId: string;
+  eventTitle: string;
+  locked: boolean;
+}
+
+function SlotChords({ slot, song, eventId, eventTitle, locked }: SlotChordsProps) {
+  const user = useSessionUser();
+  const canEditLineup = useCan("lineup:edit") && !locked;
+  const canEditSong = useCan("songs:edit");
+  const queueChange = useQueueChange();
+  const [editingSong, setEditingSong] = useState(false);
   const [shift, setShift] = useStoredNumber(`pw:transpose:${slot.id}`);
   const baseKey = slot.key || song?.defaultKey || "";
   const shownKey = baseKey ? transposeKey(baseKey, shift) : "";
@@ -112,16 +130,82 @@ function SlotChords({ slot, song }: { slot: LineupSlot; song?: Song }) {
         <SlotLinks slot={slot} song={song} size="lg" />
       </div>
 
+      {(canEditLineup && shift !== 0 && shownKey) || canEditSong ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {canEditLineup && shift !== 0 && shownKey && (
+            <button
+              type="button"
+              onClick={() => {
+                const expected = {
+                  song_title: slot.song_title,
+                  artist_version: slot.artist_version,
+                  key: slot.key,
+                  song_leader: slot.song_leader,
+                  link: slot.link,
+                  notes: slot.notes,
+                  submitted_by: slot.submitted_by,
+                };
+                const values = {
+                  song_title: slot.song_title,
+                  artist_version: slot.artist_version,
+                  key: shownKey,
+                  song_leader: slot.song_leader,
+                  link: slot.link,
+                  notes: slot.notes,
+                };
+                queueChange(
+                  { kind: "lineup", eventId, submittedBy: user.name, slots: [{ slotOrder: slot.slotOrder, values, expected }] },
+                  `Key ${shownKey} · ${slot.song_title} · ${eventTitle}`,
+                );
+                setShift(0);
+                toast.success(`${slot.song_title} is now in ${shownKey}${savedNote()}`);
+              }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gold px-4 text-sm font-semibold text-gold-foreground"
+            >
+              <Save className="size-4" aria-hidden /> Save {shownKey} as the lineup key
+            </button>
+          )}
+          {canEditSong && (
+            <button
+              type="button"
+              onClick={() => setEditingSong(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
+            >
+              <PencilLine className="size-4" aria-hidden /> {song?.chordpro ? "Edit chord chart" : "Add chord chart"}
+            </button>
+          )}
+        </div>
+      ) : null}
+
       {sheet && (
         <div className="mt-5 overflow-x-auto rounded-2xl bg-background p-4 ring-1 ring-foreground/5">
           <ChordSheetView sheet={sheet} />
         </div>
       )}
+      <SongEditorDialog
+        open={editingSong}
+        onOpenChange={setEditingSong}
+        song={
+          song ?? { title: slot.song_title, artist: slot.artist_version, defaultKey: slot.key, chordsUrl: "", lyrics: "", chordpro: "" }
+        }
+      />
     </article>
   );
 }
 
-export function ChordsPanel({ slots, songs }: { slots: LineupSlot[]; songs: Song[] }) {
+export function ChordsPanel({
+  slots,
+  songs,
+  eventId,
+  eventTitle,
+  locked = false,
+}: {
+  slots: LineupSlot[];
+  songs: Song[];
+  eventId: string;
+  eventTitle: string;
+  locked?: boolean;
+}) {
   const withSongs = slots.filter((s) => s.song_title);
   if (withSongs.length === 0) {
     return (
@@ -133,7 +217,7 @@ export function ChordsPanel({ slots, songs }: { slots: LineupSlot[]; songs: Song
   return (
     <div className="space-y-4">
       {withSongs.map((s) => (
-        <SlotChords key={s.id} slot={s} song={findSong(songs, s.song_title)} />
+        <SlotChords key={s.id} slot={s} song={findSong(songs, s.song_title)} eventId={eventId} eventTitle={eventTitle} locked={locked} />
       ))}
     </div>
   );

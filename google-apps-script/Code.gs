@@ -13,7 +13,7 @@
  *   3. Pick "authorize" next to ▶ Run, click Run, and allow access (one time).
  *   4. Deploy → Manage deployments → ✏️ → Version: New version → Deploy
  *      (first time: Deploy → New deployment → Web app, Execute as: Me, Who has access: Anyone).
- *   5. Open the Web app URL in a browser: it must say "version": 3 and "sheet": "ok".
+ *   5. Open the Web app URL in a browser: it must say "version": 4 and "sheet": "ok".
  *
  * The app never overwrites the formulas in "Events"/"Lineup": it writes song
  * details into the yellow cells of "Song Lineup", exactly like a person would.
@@ -23,7 +23,7 @@
 const SECRET = "PASTE_YOUR_GOOGLE_SCRIPT_SECRET_HERE";
 
 // Bump when the app needs a newer copy of this script.
-const SCRIPT_VERSION = 3;
+const SCRIPT_VERSION = 4;
 
 /** Opening the Web app URL in a browser shows this, so you can tell which version is live. */
 function doGet() {
@@ -294,6 +294,23 @@ function applyRequest(ss, r) {
     const d = r.updateDimensionProperties.range;
     const px = r.updateDimensionProperties.properties && r.updateDimensionProperties.properties.pixelSize;
     if (px) sheetById(ss, d.sheetId || 0).setRowHeights(d.startIndex + 1, d.endIndex - d.startIndex, px);
+  } else if (r.setDataValidation) {
+    // Dropdowns, e.g. the Users "role" column listing the roles from the Roles tab.
+    const target = gridRange(ss, r.setDataValidation.range);
+    const rule = r.setDataValidation.rule;
+    if (!rule) {
+      target.clearDataValidations();
+    } else {
+      const c = rule.condition || {};
+      const values = (c.values || []).map(function (v) {
+        return String(v.userEnteredValue);
+      });
+      let builder = SpreadsheetApp.newDataValidation();
+      if (c.type === "ONE_OF_RANGE") builder = builder.requireValueInRange(rangeOf(ss, values[0].replace(/^=/, "")), rule.showCustomUi !== false);
+      else if (c.type === "ONE_OF_LIST") builder = builder.requireValueInList(values, rule.showCustomUi !== false);
+      else throw new Error("Unsupported dropdown type: " + c.type);
+      target.setDataValidation(builder.setAllowInvalid(!rule.strict).build());
+    }
   } else if (r.updateCells) {
     const u = r.updateCells;
     const sheet = sheetById(ss, u.start.sheetId || 0);

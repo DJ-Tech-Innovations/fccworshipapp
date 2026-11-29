@@ -6,19 +6,20 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { NamePicker } from "@/components/auth/name-picker";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ROLE_LABELS, ROLES, type Role } from "@/lib/constants";
-import { getUsers } from "@/lib/db";
+
+import { getRoles, getUsers } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Pick your name" };
 
 async function Names({ params }: { params: Promise<{ role: string }> }) {
   await connection();
   const { role } = await params;
-  if (!(ROLES as readonly string[]).includes(role)) notFound();
-  const users = await getUsers(role as Role);
+  const def = (await getRoles()).find((r) => r.id === role);
+  if (!def) notFound();
+  const users = await getUsers(role);
   return (
     <>
-      <h2 className="text-center text-xl font-semibold">Hi, {ROLE_LABELS[role as Role]}! Who are you?</h2>
+      <h2 className="text-center text-xl font-semibold">Hi, {def.label}! Who are you?</h2>
       <NamePicker users={users.map((u) => ({ id: u.id, name: u.name }))} />
     </>
   );

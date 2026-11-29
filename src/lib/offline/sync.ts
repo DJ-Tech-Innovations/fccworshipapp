@@ -4,8 +4,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { setEventStatusAction, saveLineupAction, setSlidesReadyAction } from "@/app/actions/lineup";
 import { saveSongAction, setAvailabilityAction } from "@/app/actions/team";
 import type { ActionResult } from "../action-result";
-import type { Role } from "../constants";
-import { can } from "../auth/permissions";
 import type { OutboxItem } from "./ops";
 import { getSnapshot, markSynced, project, readBase, setOutbox, setSyncing, writeBase } from "./store";
 import type { EventsData } from "./ops";
@@ -62,14 +60,14 @@ async function send(item: OutboxItem): Promise<ActionResult<unknown>> {
 }
 
 /** Pre-loads the main pages into the service worker so they open offline. */
-function warmPages(role: Role) {
+function warmPages(canEdit: boolean) {
   const controller = typeof navigator !== "undefined" ? navigator.serviceWorker?.controller : null;
   const events = readBase<EventsData>("events");
   if (!controller || !events) return;
   const upcoming = events.events.filter((e) => e.date >= events.today).slice(0, 16);
   const recent = events.events.filter((e) => e.date < events.today).slice(-4);
   const urls = ["/", "/lineups", "/availability", "/songs", "/profile", ...[...upcoming, ...recent].map((e) => `/events/${e.id}`)];
-  if (can(role, "lineup:edit")) urls.push(...upcoming.slice(0, 8).map((e) => `/events/${e.id}/edit`));
+  if (canEdit) urls.push(...upcoming.slice(0, 8).map((e) => `/events/${e.id}/edit`));
   controller.postMessage({ type: "PW_WARM", urls });
 }
 
@@ -81,12 +79,12 @@ let pushTimer: ReturnType<typeof setTimeout> | null = null;
  * second later (quick edits in a row go up together). Offline, the change
  * simply waits; it goes up automatically when the connection returns.
  */
-export function syncSoon(qc: QueryClient, role: Role, onFailed?: (r: SyncResult) => void) {
+export function syncSoon(qc: QueryClient, canEdit: boolean, onFailed?: (r: SyncResult) => void) {
   if (typeof navigator === "undefined" || !navigator.onLine) return;
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
     pushTimer = null;
-    const r = await runSync(qc, role);
+    const r = await runSync(qc, canEdit);
     if (r.error || r.failed > 0) onFailed?.(r);
   }, 1200);
 }
@@ -96,7 +94,7 @@ export function savedNote(): string {
   return typeof navigator !== "undefined" && !navigator.onLine ? " — saved on this phone, it'll sync when you're back online" : "";
 }
 
-export function runSync(qc: QueryClient, role: Role): Promise<SyncResult> {
+export function runSync(qc: QueryClient, canEdit: boolean): Promise<SyncResult> {
   if (running) return running;
   running = (async () => {
     setSyncing(true, null);
@@ -149,7 +147,7 @@ export function runSync(qc: QueryClient, role: Role): Promise<SyncResult> {
       writeBase("availability", availability);
       writeBase("keys", keys);
       markSynced(qc);
-      warmPages(role);
+      warmPages(canEdit);
       setSyncing(false, null);
       return { sent, failed, downloaded: true, error: null };
     } catch (err) {

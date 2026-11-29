@@ -21,17 +21,25 @@ export type EventType = (typeof EVENT_TYPES)[number];
 export const EVENT_STATUSES = ["draft", "published"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
-export const ROLES = ["worship_leader", "musician", "media", "admin"] as const;
-export type Role = (typeof ROLES)[number];
+/**
+ * A role id, e.g. "worship_leader" or "sound_tech". Roles are managed by
+ * admins and stored in the hidden "Roles" tab (see lib/auth/permissions.ts).
+ */
+export type Role = string;
+export const ADMIN_ROLE = "admin";
+export const BUILT_IN_ROLES = ["worship_leader", "musician", "media", ADMIN_ROLE] as const;
+export const ROLE_ID_RE = /^[a-z][a-z0-9_]{1,39}$/;
 
-export const LOGIN_ROLES = ["worship_leader", "musician", "media"] as const satisfies readonly Role[];
-
-export const ROLE_LABELS: Record<Role, string> = {
-  worship_leader: "Worship Leader",
-  musician: "Musician",
-  media: "Media",
-  admin: "Admin",
-};
+/** "Sound Tech" → "sound_tech" */
+export function roleIdFromLabel(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^(\d)/, "r_$1")
+    .slice(0, 40);
+}
 
 export const AVAILABILITY_STATUSES = ["available", "maybe", "unavailable"] as const;
 export type AvailabilityStatus = (typeof AVAILABILITY_STATUSES)[number];

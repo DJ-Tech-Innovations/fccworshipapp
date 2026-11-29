@@ -32,7 +32,7 @@ export async function saveLineupAction(input: unknown): Promise<ActionResult<{ c
   return runAction(async () => {
     const user = await authorize("lineup:edit");
     const data = saveLineupSchema.parse(input);
-    if (data.publish && !can(user.role, "event:publish")) throw new ForbiddenError();
+    if (data.publish && !can(user, "event:publish")) throw new ForbiddenError();
     await assertNotDone(data.eventId);
 
     const result = await saveSlots(data.eventId, data.slots, user.name);

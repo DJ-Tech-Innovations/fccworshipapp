@@ -175,7 +175,7 @@ export function EventDetailView() {
 
       <div role="tabpanel">
         {tab === "lineup" && <SlotList slots={event.slots} songs={songs} />}
-        {tab === "chords" && <ChordsPanel slots={event.slots} songs={songs} />}
+        {tab === "chords" && <ChordsPanel slots={event.slots} songs={songs} eventId={event.id} eventTitle={event.title} locked={isPast} />}
         {tab === "lyrics" && <LyricsPanel slots={event.slots} songs={songs} eventId={event.id} locked={isPast} />}
       </div>
     </div>

@@ -1,14 +1,15 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, Music4, PencilLine, Plus, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { KeyRound, Loader2, Music4, PencilLine, Plus, Search, Trash2, UserPlus, Users, ShieldCheck } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addUserAction, updateUserAction } from "@/app/actions/admin";
+import { addUserAction, deleteRoleAction, saveRoleAction, updateUserAction } from "@/app/actions/admin";
 import { deleteSongAction } from "@/app/actions/team";
 import { EmptyState, KeyBadge, PageHeader, Panel } from "@/components/app/bits";
-import { useSessionUser } from "@/components/app/session-context";
-import { RoleBadge } from "@/components/brand";
+import { useRoles, useSessionUser } from "@/components/app/session-context";
+import { useRouter } from "next/navigation";
+import { RoleBadge } from "@/components/role-badge";
 import { SongEditorDialog } from "@/components/lineup/song-editor-dialog";
 import {
   AlertDialog,
@@ -26,7 +27,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { type AdminUser, QK, useAdminUsers, useSongs } from "@/hooks/queries";
 import { patchBase } from "@/lib/offline/store";
-import { ROLE_LABELS, ROLES, type Role } from "@/lib/constants";
+import { ADMIN_ROLE, BUILT_IN_ROLES, type Role } from "@/lib/constants";
+import { PERMISSION_LIST, type Permission, ROLE_COLORS, type RoleColor, type RoleDef } from "@/lib/auth/permissions";
+import { ROLE_COLOR_LABELS, ROLE_TONE } from "@/lib/role-style";
 import type { Song } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +40,8 @@ function UserDialog({ user, open, onOpenChange }: { user: AdminUser | null; open
   const qc = useQueryClient();
   const isNew = !user;
   const [name, setName] = useState(user?.name ?? "");
-  const [role, setRole] = useState<Role>(user?.role ?? "musician");
+  const roles = useRoles();
+  const [role, setRole] = useState<Role>(user?.role ?? (roles.find((r) => r.id === "musician") ?? roles[0]).id);
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -75,12 +79,13 @@ function UserDialog({ user, open, onOpenChange }: { user: AdminUser | null; open
           </label>
           <label className="block text-sm font-medium">
             Role
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={selectCls}>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
+            <select value={role} onChange={(e) => setRole(e.target.value)} className={selectCls}>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.label}
                 </option>
               ))}
+              {!roles.some((r) => r.id === role) && <option value={role}>{role} (deleted role)</option>}
             </select>
           </label>
           <label className="block text-sm font-medium">
@@ -302,16 +307,233 @@ function SongsTab() {
   );
 }
 
+function RoleDialog({ role, onClose }: { role: RoleDef | null; onClose: () => void }) {
+  const router = useRouter();
+  const isNew = !role;
+  const isAdminRole = role?.id === ADMIN_ROLE;
+  const [label, setLabel] = useState(role?.label ?? "");
+  const [color, setColor] = useState<RoleColor>(role?.color ?? "blue");
+  const [showOnLogin, setShowOnLogin] = useState(role?.showOnLogin ?? true);
+  const [permissions, setPermissions] = useState<Permission[]>(role?.permissions ?? ["availability:self"]);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const toggle = (p: Permission) => setPermissions((ps) => (ps.includes(p) ? ps.filter((x) => x !== p) : [...ps, p]));
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl p-5 sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{isNew ? "New role" : `Edit ${role.label}`}</DialogTitle>
+          <DialogDescription>Choose what people with this role can do. Everyone can view lineups, songs and history.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError(null);
+            start(async () => {
+              const res = await saveRoleAction({ id: role?.id ?? "", label, color, permissions, showOnLogin });
+              if (!res.ok) {
+                setError(res.error);
+                return;
+              }
+              toast.success(isNew ? `Role "${label}" created` : "Role saved");
+              router.refresh(); // reload roles for badges, pickers and the sign-in screen
+              onClose();
+            });
+          }}
+        >
+          <label className="block text-sm font-medium">
+            Role name
+            <Input
+              required
+              minLength={2}
+              maxLength={40}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Sound Tech"
+              className={inputCls}
+            />
+          </label>
+
+          <fieldset>
+            <legend className="text-sm font-medium">Colour</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {ROLE_COLORS.map((c) => (
+                <label
+                  key={c}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 text-sm",
+                    color === c && "border-gold ring-2 ring-gold/40",
+                  )}
+                >
+                  <input type="radio" name="role-color" value={c} checked={color === c} onChange={() => setColor(c)} className="sr-only" />
+                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ROLE_TONE[c])}>{label || "Role"}</span>
+                  {ROLE_COLOR_LABELS[c]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={showOnLogin}
+              onChange={(e) => setShowOnLogin(e.target.checked)}
+              className="size-5 accent-[var(--primary)]"
+            />
+            Show on the &ldquo;What is your role?&rdquo; sign-in screen
+          </label>
+
+          <fieldset>
+            <legend className="text-sm font-medium">Can do</legend>
+            {isAdminRole ? (
+              <p className="mt-1 rounded-xl bg-muted px-3 py-2 text-sm">
+                The Admin role always has every permission, so nobody can be locked out.
+              </p>
+            ) : (
+              <ul className="mt-1 divide-y rounded-2xl ring-1 ring-border">
+                {PERMISSION_LIST.map((p) => (
+                  <li key={p.id}>
+                    <label className="flex min-h-12 cursor-pointer items-start gap-3 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={permissions.includes(p.id)}
+                        onChange={() => toggle(p.id)}
+                        className="mt-1 size-5 shrink-0 accent-[var(--primary)]"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium">{p.label}</span>
+                        <span className="block text-xs text-muted-foreground">{p.hint}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+
+          {error && (
+            <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={pending}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            {pending && <Loader2 className="size-4 animate-spin" aria-hidden />} {isNew ? "Create role" : "Save role"}
+          </button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RolesTab() {
+  const roles = useRoles();
+  const router = useRouter();
+  const { data: users = [] } = useAdminUsers();
+  const [editing, setEditing] = useState<{ role: RoleDef | null } | null>(null);
+  const [deleting, setDeleting] = useState<RoleDef | null>(null);
+  const [pending, start] = useTransition();
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setEditing({ role: null })}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        >
+          <Plus className="size-4" aria-hidden /> New role
+        </button>
+      </div>
+      <ul className="space-y-2">
+        {roles.map((r) => {
+          const count = users.filter((u) => u.role === r.id).length;
+          const builtIn = (BUILT_IN_ROLES as readonly string[]).includes(r.id);
+          const perms =
+            r.id === ADMIN_ROLE ? ["Everything"] : PERMISSION_LIST.filter((p) => r.permissions.includes(p.id)).map((p) => p.label);
+          return (
+            <li key={r.id} className="rounded-2xl bg-card px-4 py-3 shadow-sm ring-1 ring-foreground/5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", ROLE_TONE[r.color])}>{r.label}</span>
+                <span className="text-xs text-muted-foreground">
+                  {count} {count === 1 ? "person" : "people"}
+                  {builtIn && " · built-in"}
+                  {!r.showOnLogin && " · hidden on sign-in"}
+                </span>
+                <span className="ml-auto flex">
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ role: r })}
+                    className="flex size-11 items-center justify-center rounded-xl hover:bg-muted"
+                    aria-label={`Edit ${r.label}`}
+                  >
+                    <PencilLine className="size-4" aria-hidden />
+                  </button>
+                  {!builtIn && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(r)}
+                      className="flex size-11 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
+                      aria-label={`Delete ${r.label}`}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">{perms.length ? perms.join(" · ") : "View only"}</p>
+            </li>
+          );
+        })}
+      </ul>
+      {editing && <RoleDialog key={editing.role?.id ?? "new"} role={editing.role} onClose={() => setEditing(null)} />}
+      <AlertDialog open={Boolean(deleting)} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent className="rounded-3xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the &ldquo;{deleting?.label}&rdquo; role?</AlertDialogTitle>
+            <AlertDialogDescription>Only roles that nobody has can be deleted.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11 bg-destructive text-white hover:bg-destructive/90"
+              disabled={pending}
+              onClick={() =>
+                deleting &&
+                start(async () => {
+                  const res = await deleteRoleAction({ id: deleting.id });
+                  setDeleting(null);
+                  if (!res.ok) return void toast.error(res.error);
+                  toast.success("Role deleted");
+                  router.refresh();
+                })
+              }
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
 export function AdminView() {
-  const [tab, setTab] = useState<"team" | "songs">("team");
+  const [tab, setTab] = useState<"team" | "roles" | "songs">("team");
   return (
     <div>
-      <PageHeader title="Admin" subtitle="Manage the team and the song library" />
-      <div role="tablist" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-80">
+      <PageHeader title="Admin" subtitle="Manage the team, roles and the song library" />
+      <div role="tablist" className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-[28rem]">
         {(
           [
             ["team", "Team", Users],
-            ["songs", "Song library", Music4],
+            ["roles", "Roles", ShieldCheck],
+            ["songs", "Songs", Music4],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -328,7 +550,9 @@ export function AdminView() {
           </button>
         ))}
       </div>
-      <Panel className="bg-transparent p-0 shadow-none ring-0 md:p-0">{tab === "team" ? <TeamTab /> : <SongsTab />}</Panel>
+      <Panel className="bg-transparent p-0 shadow-none ring-0 md:p-0">
+        {tab === "team" ? <TeamTab /> : tab === "roles" ? <RolesTab /> : <SongsTab />}
+      </Panel>
     </div>
   );
 }

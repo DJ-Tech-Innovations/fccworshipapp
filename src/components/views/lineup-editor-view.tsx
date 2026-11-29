@@ -153,7 +153,7 @@ function LineupEditor({ id }: { id: string }) {
   };
 
   return (
-    <div className="space-y-5 pb-24">
+    <div className="space-y-5 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-24">
       <Link
         href={`/events/${event.id}`}
         className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm text-muted-foreground hover:text-foreground"
@@ -320,7 +320,7 @@ function LineupEditor({ id }: { id: string }) {
       </datalist>
 
       {/* Sticky action bar */}
-      <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-background/95 px-4 py-3 backdrop-blur md:sticky md:bottom-0 md:-mx-8 md:px-8">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 border-t bg-background/95 px-4 py-3 shadow-[0_-4px_12px_rgb(0_0_0/0.06)] backdrop-blur md:sticky md:bottom-0 md:z-30 md:-mx-8 md:px-8 md:shadow-none">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
           {dirty && <span className="mr-auto text-sm text-muted-foreground">Unsaved changes</span>}
           <button

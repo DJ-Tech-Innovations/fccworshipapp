@@ -104,7 +104,8 @@ export function useSyncState() {
 export function useSync() {
   const qc = useQueryClient();
   const user = useSessionUser();
-  return useCallback(() => runSync(qc, user.role), [qc, user.role]);
+  const canEdit = user.permissions.includes("lineup:edit");
+  return useCallback(() => runSync(qc, canEdit), [qc, canEdit]);
 }
 
 /** Saves a change on this device; it reaches the sheet on the next Sync. */
@@ -114,11 +115,11 @@ export function useQueueChange() {
   return useCallback(
     (op: Op, label: string) => {
       queueChange(qc, op, label);
-      syncSoon(qc, user.role, (r) =>
+      syncSoon(qc, user.permissions.includes("lineup:edit"), (r) =>
         toast.warning(r.error ?? `${r.failed} change${r.failed === 1 ? "" : "s"} couldn't be saved — tap the badge next to Sync to review`),
       );
     },
-    [qc, user.role],
+    [qc, user.permissions],
   );
 }
 

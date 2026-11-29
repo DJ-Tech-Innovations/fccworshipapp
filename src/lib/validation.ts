@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { AVAILABILITY_STATUSES, EVENT_STATUSES, EVENT_TYPES, ROLES, SLOT_FIELDS } from "./constants";
+import { AVAILABILITY_STATUSES, EVENT_STATUSES, EVENT_TYPES, ROLE_ID_RE, SLOT_FIELDS } from "./constants";
+import { PERMISSION_IDS, ROLE_COLORS } from "./auth/permissions";
+
+export const roleIdSchema = z.string().regex(ROLE_ID_RE, "Invalid role");
 import { isIsoDate } from "./time";
 
 /** Zod schemas for every server input. */
@@ -105,14 +108,23 @@ export const songSchema = z.object({
 
 export const addUserSchema = z.object({
   name: shortText(80).min(2, "Name is required"),
-  role: z.enum(ROLES),
+  role: roleIdSchema,
   secret: secretSchema,
 });
 
 export const updateUserSchema = z.object({
   id: idSchema,
   name: shortText(80).min(2).optional(),
-  role: z.enum(ROLES).optional(),
+  role: roleIdSchema.optional(),
   active: z.boolean().optional(),
   secret: secretSchema.optional(),
+});
+
+export const roleSchema = z.object({
+  /** Empty for a new role: the id is made from the name. */
+  id: z.union([roleIdSchema, z.literal("")]).default(""),
+  label: z.string().trim().min(2, "Give the role a name").max(40),
+  color: z.enum(ROLE_COLORS),
+  permissions: z.array(z.enum(PERMISSION_IDS)).max(PERMISSION_IDS.length),
+  showOnLogin: z.boolean(),
 });

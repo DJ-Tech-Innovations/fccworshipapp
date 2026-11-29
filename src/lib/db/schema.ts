@@ -8,6 +8,8 @@ export const TABS = {
   users: "Users",
   availability: "Availability",
   songs: "Songs",
+  /** Hidden app-owned tab: roles and their permissions (managed by admins). */
+  roles: "Roles",
   /** Hidden app-owned tab for persistent login rate limiting. */
   loginThrottle: "LoginThrottle",
 } as const;
@@ -37,6 +39,7 @@ export const HEADERS = {
   users: ["id", "name", "role", "pin_hash", "active"],
   availability: ["id", "event_id", "user_id", "status", "note", "updated_at"],
   songs: ["title", "artist", "default_key", "chords_url", "lyrics", "chordpro"],
+  roles: ["id", "label", "color", "permissions", "show_on_login"],
   loginThrottle: ["key", "failures", "window_start", "locked_until"],
 } as const;
 

@@ -3,14 +3,41 @@ import { appendRows, ensureAppTabs, readTables } from "./sheets";
 import { TABS } from "./schema";
 import { rowFromRecord } from "./table";
 import { HEADERS } from "./schema";
+import { DEFAULT_ROLES } from "../auth/permissions";
 
 /**
  * First-run setup: creates missing app tabs and, if the hidden "Songs" tab was
  * just created, seeds it with the distinct song titles already in "Lineup"
  * (most recent artist/version, most used key).
  */
+let dropdownSynced = false;
+
 export async function ensureBootstrapped(): Promise<void> {
   const created = await ensureAppTabs();
+  if (!dropdownSynced) {
+    dropdownSynced = true;
+    try {
+      // Imported lazily: roles.ts depends on this module.
+      await (await import("./roles")).syncUsersRoleDropdown();
+    } catch (err) {
+      // Older Apps Script versions can't change dropdowns; everything else still works.
+      console.warn("[roles] couldn't update the Users role dropdown:", err instanceof Error ? err.message : err);
+    }
+  }
+  if (created.includes(TABS.roles)) {
+    await appendRows(
+      TABS.roles,
+      DEFAULT_ROLES.map((r) =>
+        rowFromRecord([...HEADERS.roles], {
+          id: r.id,
+          label: r.label,
+          color: r.color,
+          permissions: r.permissions.join(", "),
+          show_on_login: r.showOnLogin,
+        }),
+      ),
+    );
+  }
   if (!created.includes(TABS.songs)) return;
 
   const tables = await readTables([TABS.lineup]);

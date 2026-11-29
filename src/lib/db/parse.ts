@@ -1,4 +1,14 @@
-import { AVAILABILITY_STATUSES, type AvailabilityStatus, EVENT_TYPES, type EventType, MONTH_NAMES, ROLES, type Role } from "../constants";
+import {
+  AVAILABILITY_STATUSES,
+  type AvailabilityStatus,
+  EVENT_TYPES,
+  type EventType,
+  MONTH_NAMES,
+  type Role,
+  ROLE_ID_RE,
+  roleIdFromLabel,
+} from "../constants";
+import { DEFAULT_ROLES, PERMISSION_IDS, type Permission, ROLE_COLORS, type RoleColor, type RoleDef } from "../auth/permissions";
 import { isIsoDate, parseIsoDate } from "../time";
 import { HEADERS } from "./schema";
 import { bool, num, requireColumns, str, type Table } from "./table";
@@ -91,8 +101,38 @@ export function parseSongs(t: Table): Song[] {
 }
 
 function parseRole(v: string): Role | null {
-  const lower = v.toLowerCase().replace(/\s+/g, "_");
-  return (ROLES as readonly string[]).includes(lower) ? (lower as Role) : null;
+  // Accept ids ("worship_leader") and labels typed by hand ("Worship Leader").
+  const id = roleIdFromLabel(v);
+  return ROLE_ID_RE.test(id) ? id : null;
+}
+
+/**
+ * Roles from the hidden "Roles" tab. Built-in roles missing from the tab fall
+ * back to their defaults, so the app always has its four standard roles.
+ */
+export function parseRoles(t: Table): RoleDef[] {
+  const fromSheet: RoleDef[] = [];
+  if (t.headers.length) {
+    requireColumns(t, HEADERS.roles);
+    for (const r of t.rows) {
+      const id = parseRole(str(t, r, "id"));
+      if (!id || fromSheet.some((x) => x.id === id)) continue;
+      const color = str(t, r, "color").toLowerCase();
+      const permissions = str(t, r, "permissions")
+        .split(/[,\s]+/)
+        .filter((p): p is Permission => (PERMISSION_IDS as readonly string[]).includes(p));
+      const showRaw = str(t, r, "show_on_login");
+      fromSheet.push({
+        id,
+        label: str(t, r, "label") || id,
+        color: (ROLE_COLORS as readonly string[]).includes(color) ? (color as RoleColor) : "slate",
+        permissions,
+        showOnLogin: showRaw === "" ? true : bool(t, r, "show_on_login"),
+      });
+    }
+  }
+  const missing = DEFAULT_ROLES.filter((d) => !fromSheet.some((r) => r.id === d.id));
+  return [...fromSheet, ...missing];
 }
 
 export function parseUsers(t: Table): UserWithHash[] {

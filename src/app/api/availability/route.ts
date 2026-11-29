@@ -13,7 +13,7 @@ export interface TeamAvailabilityEntry {
 export const GET = withUser(async (user) => {
   const all = await getAvailability();
   const mine = all.filter((a) => a.userId === user.id);
-  if (!can(user.role, "availability:summary")) return { mine, team: null };
+  if (!can(user, "availability:summary")) return { mine, team: null };
 
   const users = (await getUsers()).filter((u) => u.role !== "admin");
   const byEvent: Record<string, TeamAvailabilityEntry[]> = {};

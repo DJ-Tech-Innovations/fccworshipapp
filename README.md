@@ -99,17 +99,19 @@ tests/    formula, cell map, block append, offline outbox, music/ChordPro, time 
 
 ## 3. Roles and permissions
 
-All permissions are enforced on the server in `src/lib/auth/permissions.ts`. The UI uses the same table only to hide controls.
+Roles are managed by admins in **Admin → Roles** and stored in the hidden **Roles** tab. A role is a name, a colour, a choice of whether it shows on the "What is your role?" sign-in screen, and a set of permissions. The app starts with these four roles (all editable; only custom roles can be deleted, and only when nobody has them):
 
 | | Worship Leader | Musician | Media | Admin |
 |---|:-:|:-:|:-:|:-:|
 | View lineups, history | ✅ | ✅ | ✅ | ✅ |
-| Edit lineup, set worship leader, publish, create services | ✅ | – | – | ✅ |
+| Edit lineups, set worship leader, publish, create services | ✅ | – | – | ✅ |
 | Own availability | ✅ | ✅ | ✅ | ✅ |
 | Team availability summary | ✅ | – | – | ✅ |
-| Toggle `slides_ready` | ✅ | – | ✅ | ✅ |
-| Add/edit library songs (lyrics, chords) | ✅ | – | ✅ | ✅ |
-| Delete songs, manage users | – | – | – | ✅ |
+| Mark slides ready | ✅ | – | ✅ | ✅ |
+| Edit the song library (lyrics, chord charts, default keys) | ✅ | – | ✅ | ✅ |
+| Delete songs, manage team & roles | – | – | – | ✅ |
+
+Everyone can view lineups, songs and history. The **Admin** role always has every permission, so nobody can be locked out by editing roles. Permissions are enforced on the server (`src/lib/auth/permissions.ts`); the UI uses the same list only to hide controls.
 
 Sessions are encrypted httpOnly cookies (iron-session). **Once signed in, a device stays signed in:** the cookie lasts a year and every Sync renews it. It only ends when the person signs out or an admin deactivates them; every request re-checks the user against the `Users` tab, so deactivation takes effect within about a minute.
 

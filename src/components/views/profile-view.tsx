@@ -9,7 +9,7 @@ const noopSubscribe = () => () => {};
 import { logout } from "@/app/actions/auth";
 import { PageHeader, Panel } from "@/components/app/bits";
 import { useCan, useSessionUser } from "@/components/app/session-context";
-import { RoleBadge } from "@/components/brand";
+import { RoleBadge } from "@/components/role-badge";
 import { clearLocal } from "@/lib/offline/store";
 import { cn } from "@/lib/utils";
 

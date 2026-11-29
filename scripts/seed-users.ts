@@ -18,14 +18,13 @@ import { parseUsers } from "../src/lib/db/parse";
 import { HEADERS, TABS } from "../src/lib/db/schema";
 import { appendRows, readTables } from "../src/lib/db/sheets";
 import { rowFromRecord } from "../src/lib/db/table";
-import { ROLES } from "../src/lib/constants";
-import { secretSchema } from "../src/lib/validation";
+import { roleIdSchema, secretSchema } from "../src/lib/validation";
 
 const fileSchema = z
   .array(
     z.object({
       name: z.string().trim().min(2).max(80),
-      role: z.enum(ROLES),
+      role: roleIdSchema,
       pin: secretSchema,
     }),
   )

@@ -1,6 +1,4 @@
 import { cn } from "@/lib/utils";
-import type { Role } from "@/lib/constants";
-import { ROLE_LABELS } from "@/lib/constants";
 
 export function BrandMark({ className }: { className?: string }) {
   return (
@@ -24,21 +22,6 @@ export function BrandMark({ className }: { className?: string }) {
         <circle cx="6" cy="18" r="3" fill="currentColor" />
         <circle cx="17" cy="16" r="3" fill="currentColor" />
       </svg>
-    </span>
-  );
-}
-
-const ROLE_STYLES: Record<Role, string> = {
-  worship_leader: "bg-role-wl text-role-wl-foreground",
-  musician: "bg-role-musician text-role-musician-foreground",
-  media: "bg-role-media text-role-media-foreground",
-  admin: "bg-secondary text-secondary-foreground",
-};
-
-export function RoleBadge({ role, className }: { role: Role; className?: string }) {
-  return (
-    <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", ROLE_STYLES[role], className)}>
-      {ROLE_LABELS[role]}
     </span>
   );
 }
