@@ -9,6 +9,8 @@ import {
   addMissingSongs,
   getEvent,
   getEvents,
+  getServiceTypes,
+  updateEventSlots,
   NotFoundError,
   createEvents,
   type CreateEventsResult,
@@ -18,8 +20,16 @@ import {
   setWorshipLeader,
 } from "@/lib/db";
 import type { NewEventInput } from "@/lib/db/append";
+import { findServiceType } from "@/lib/service-types";
 import { allSundaysOfYear, todayManila, toIsoDate } from "@/lib/time";
-import { createEventsSchema, saveLineupSchema, setLeaderSchema, setStatusSchema, slidesReadySchema } from "@/lib/validation";
+import {
+  createEventsSchema,
+  editSlotsSchema,
+  saveLineupSchema,
+  setLeaderSchema,
+  setStatusSchema,
+  slidesReadySchema,
+} from "@/lib/validation";
 
 /** Services whose date has passed (Asia/Manila) are done and locked. */
 async function assertNotDone(eventId: string) {
@@ -101,7 +111,26 @@ export async function createEventsAction(input: unknown): Promise<ActionResult<C
         }));
         break;
     }
+    // The type must exist; slots come from the form, else from the type's defaults.
+    const types = await getServiceTypes();
+    for (const i of inputs) {
+      const type = findServiceType(types, i.eventType);
+      if (!type) throw new NotFoundError(`There's no "${i.eventType}" service type. An admin can add it in Admin → Service types.`);
+      i.eventType = type.label;
+      i.slots = data.slots ?? type.defaultSlots;
+    }
     return createEvents(inputs);
+  });
+}
+
+/** Adds, removes, renames or reorders a service's song slots (online only). */
+export async function updateEventSlotsAction(input: unknown): Promise<ActionResult<{ slots: number }>> {
+  return runAction(async () => {
+    await authorize("lineup:edit");
+    const { eventId, slots } = editSlotsSchema.parse(input);
+    await assertNotDone(eventId);
+    await updateEventSlots(eventId, slots);
+    return { slots: slots.length };
   });
 }
 

@@ -1,13 +1,22 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, Music4, PencilLine, Plus, Search, Trash2, UserPlus, Users, ShieldCheck } from "lucide-react";
+import { CalendarDays, KeyRound, Loader2, Music4, PencilLine, Plus, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addUserAction, deleteRoleAction, saveRoleAction, updateUserAction } from "@/app/actions/admin";
+import {
+  addUserAction,
+  deleteRoleAction,
+  deleteServiceTypeAction,
+  saveRoleAction,
+  saveServiceTypeAction,
+  updateUserAction,
+} from "@/app/actions/admin";
+import { SlotsEditor, type SlotDraft, slotsFromNames, slotsProblem } from "@/components/editor/slots-editor";
+import { BUILT_IN_TYPE_LABELS, type ServiceType } from "@/lib/service-types";
 import { deleteSongAction } from "@/app/actions/team";
 import { EmptyState, KeyBadge, PageHeader, Panel } from "@/components/app/bits";
-import { useRoles, useSessionUser } from "@/components/app/session-context";
+import { useRoles, useServiceTypes, useSessionUser } from "@/components/app/session-context";
 import { useRouter } from "next/navigation";
 import { RoleBadge } from "@/components/role-badge";
 import { SongEditorDialog } from "@/components/lineup/song-editor-dialog";
@@ -25,9 +34,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { type AdminUser, QK, useAdminUsers, useSongs } from "@/hooks/queries";
+import { type AdminUser, QK, useAdminUsers, useEvents, useSongs } from "@/hooks/queries";
 import { patchBase } from "@/lib/offline/store";
-import { ADMIN_ROLE, BUILT_IN_ROLES, type Role } from "@/lib/constants";
+import { ADMIN_ROLE, BUILT_IN_ROLES, type Role, SLOT_NAMES } from "@/lib/constants";
 import { PERMISSION_LIST, type Permission, ROLE_COLORS, type RoleColor, type RoleDef } from "@/lib/auth/permissions";
 import { ROLE_COLOR_LABELS, ROLE_TONE } from "@/lib/role-style";
 import type { Song } from "@/lib/db/types";
@@ -523,16 +532,194 @@ function RolesTab() {
   );
 }
 
+function ServiceTypeDialog({ type, onClose }: { type: ServiceType | null; onClose: () => void }) {
+  const router = useRouter();
+  const isNew = !type;
+  const builtIn = Boolean(type && BUILT_IN_TYPE_LABELS.includes(type.label));
+  const [label, setLabel] = useState(type?.label ?? "");
+  const [color, setColor] = useState<RoleColor>(type?.color ?? "green");
+  const [slots, setSlots] = useState<SlotDraft[]>(() => slotsFromNames(type?.defaultSlots ?? [...SLOT_NAMES]));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl p-5 sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{isNew ? "New service type" : `Edit ${type.label}`}</DialogTitle>
+          <DialogDescription>
+            New services of this type start with these song slots. Each service can still change its own slots.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const problem = slotsProblem(slots);
+            if (problem) return setError(problem);
+            setError(null);
+            start(async () => {
+              const res = await saveServiceTypeAction({ id: type?.id ?? "", label, color, defaultSlots: slots.map((x) => x.name.trim()) });
+              if (!res.ok) return setError(res.error);
+              toast.success(isNew ? `Service type "${label}" added` : "Service type saved");
+              router.refresh(); // reload types for the New service form, filters and badges
+              onClose();
+            });
+          }}
+        >
+          <label className="block text-sm font-medium">
+            Name
+            <Input
+              required
+              minLength={2}
+              maxLength={40}
+              value={label}
+              disabled={builtIn}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Youth Service"
+              className={inputCls}
+            />
+            {builtIn && <span className="mt-1 block text-xs font-normal text-muted-foreground">Built-in types keep their name.</span>}
+          </label>
+          <fieldset>
+            <legend className="text-sm font-medium">Colour</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {ROLE_COLORS.map((c) => (
+                <label
+                  key={c}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 text-sm",
+                    color === c && "border-gold ring-2 ring-gold/40",
+                  )}
+                >
+                  <input type="radio" name="type-color" value={c} checked={color === c} onChange={() => setColor(c)} className="sr-only" />
+                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ROLE_TONE[c])}>{label || "Type"}</span>
+                  {ROLE_COLOR_LABELS[c]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <SlotsEditor value={slots} onChange={setSlots} label="Default song slots" />
+          {error && (
+            <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={pending}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            {pending && <Loader2 className="size-4 animate-spin" aria-hidden />} {isNew ? "Add service type" : "Save service type"}
+          </button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ServiceTypesTab() {
+  const types = useServiceTypes();
+  const router = useRouter();
+  const { data } = useEvents();
+  const [editing, setEditing] = useState<{ type: ServiceType | null } | null>(null);
+  const [deleting, setDeleting] = useState<ServiceType | null>(null);
+  const [pending, start] = useTransition();
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setEditing({ type: null })}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        >
+          <Plus className="size-4" aria-hidden /> New service type
+        </button>
+      </div>
+      <ul className="space-y-2">
+        {types.map((t) => {
+          const count = (data?.events ?? []).filter((e) => e.eventType === t.label).length;
+          const builtIn = BUILT_IN_TYPE_LABELS.includes(t.label);
+          return (
+            <li key={t.id} className="rounded-2xl bg-card px-4 py-3 shadow-sm ring-1 ring-foreground/5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", ROLE_TONE[t.color])}>{t.label}</span>
+                <span className="text-xs text-muted-foreground">
+                  {count} {count === 1 ? "service" : "services"}
+                  {builtIn && " · built-in"}
+                </span>
+                <span className="ml-auto flex">
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ type: t })}
+                    className="flex size-11 items-center justify-center rounded-xl hover:bg-muted"
+                    aria-label={`Edit ${t.label}`}
+                  >
+                    <PencilLine className="size-4" aria-hidden />
+                  </button>
+                  {!builtIn && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(t)}
+                      className="flex size-11 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
+                      aria-label={`Delete ${t.label}`}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t.defaultSlots.length} slots: {t.defaultSlots.join(" · ")}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {editing && <ServiceTypeDialog key={editing.type?.id ?? "new"} type={editing.type} onClose={() => setEditing(null)} />}
+      <AlertDialog open={Boolean(deleting)} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent className="rounded-3xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the &ldquo;{deleting?.label}&rdquo; service type?</AlertDialogTitle>
+            <AlertDialogDescription>Only types that no service uses can be deleted.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11 bg-destructive text-white hover:bg-destructive/90"
+              disabled={pending}
+              onClick={() =>
+                deleting &&
+                start(async () => {
+                  const res = await deleteServiceTypeAction({ id: deleting.id });
+                  setDeleting(null);
+                  if (!res.ok) return void toast.error(res.error);
+                  toast.success("Service type deleted");
+                  router.refresh();
+                })
+              }
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
 export function AdminView() {
-  const [tab, setTab] = useState<"team" | "roles" | "songs">("team");
+  const [tab, setTab] = useState<"team" | "roles" | "types" | "songs">("team");
   return (
     <div>
-      <PageHeader title="Admin" subtitle="Manage the team, roles and the song library" />
-      <div role="tablist" className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-[28rem]">
+      <PageHeader title="Admin" subtitle="Manage the team, roles, service types and the song library" />
+      <div role="tablist" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-muted p-1 sm:inline-grid sm:w-[36rem] sm:grid-cols-4">
         {(
           [
             ["team", "Team", Users],
             ["roles", "Roles", ShieldCheck],
+            ["types", "Service types", CalendarDays],
             ["songs", "Songs", Music4],
           ] as const
         ).map(([id, label, Icon]) => (
@@ -551,7 +738,7 @@ export function AdminView() {
         ))}
       </div>
       <Panel className="bg-transparent p-0 shadow-none ring-0 md:p-0">
-        {tab === "team" ? <TeamTab /> : tab === "roles" ? <RolesTab /> : <SongsTab />}
+        {tab === "team" ? <TeamTab /> : tab === "roles" ? <RolesTab /> : tab === "types" ? <ServiceTypesTab /> : <SongsTab />}
       </Panel>
     </div>
   );

@@ -45,7 +45,15 @@ function ctx(overrides: Partial<AppendContext["songLineup"]> = {}): AppendContex
 
 function spec(id: string, date: string, eventType: NewEventSpec["eventType"] = "Sunday Service", title?: string): NewEventSpec {
   const d = describeEvent({ date, eventType, title });
-  return { id, date, eventType, title: d.title, headerText: d.headerText, slotIds: SLOT_NAMES.map((_, i) => `${id}-${i}`) };
+  return {
+    id,
+    date,
+    eventType,
+    title: d.title,
+    headerText: d.headerText,
+    slots: [...SLOT_NAMES],
+    slotIds: SLOT_NAMES.map((_, i) => `${id}-${i}`),
+  };
 }
 
 const kinds = (reqs: sheets_v4.Schema$Request[]) => reqs.map((r) => Object.keys(r)[0]);
@@ -83,10 +91,20 @@ describe("buildAppendPlan", () => {
     expect(plan.placements[0]).toMatchObject({ headerRow: 522, slotRows: [523, 524, 525, 526, 527, 528], eventsRow: 64 });
     expect(plan.placements[0].lineupRows).toEqual([374, 375, 376, 377, 378, 379]);
 
-    const copy = plan.requests.find((r) => r.copyPaste)!.copyPaste!;
-    expect(copy.pasteType).toBe("PASTE_FORMAT");
-    expect(copy.source).toEqual({ sheetId: SL, startRowIndex: 513, endRowIndex: 521, startColumnIndex: 0, endColumnIndex: 8 });
-    expect(copy.destination).toEqual({ sheetId: SL, startRowIndex: 521, endRowIndex: 529, startColumnIndex: 0, endColumnIndex: 8 });
+    // Header, each slot (from the template's first slot row), then the spacer — one row each.
+    const pastes = plan.requests.filter((r) => r.copyPaste).map((r) => r.copyPaste!);
+    expect(pastes.every((p) => p.pasteType === "PASTE_FORMAT")).toBe(true);
+    expect(pastes.map((p) => [p.source!.startRowIndex! + 1, p.destination!.startRowIndex! + 1])).toEqual([
+      [514, 522],
+      [515, 523],
+      [515, 524],
+      [515, 525],
+      [515, 526],
+      [515, 527],
+      [515, 528],
+      [521, 529],
+    ]);
+    expect(pastes[0].source).toEqual({ sheetId: SL, startRowIndex: 513, endRowIndex: 514, startColumnIndex: 0, endColumnIndex: 8 });
 
     const merges = plan.requests.filter((r) => r.mergeCells).map((r) => r.mergeCells!.range);
     expect(merges).toEqual([
@@ -275,9 +293,10 @@ describe("buildAppendPlan", () => {
     it("copies formatting from the template block wherever earlier inserts moved it", () => {
       const plan = buildAppendPlan(ordered(), [spec("dec6", "2026-12-06"), spec("dec27", "2026-12-27")], "NOW");
       const sources = plan.requests.filter((r) => r.copyPaste).map((r) => r.copyPaste!.source!.startRowIndex! + 1);
-      // First paste (Dec 27 chunk at 26) happens after inserting 8 rows at 26 → template 27 is at 35;
-      // second (Dec 6 chunk at 10) after another 8 above it → 43.
-      expect(sources).toEqual([35, 43]);
+      // Dec 27 chunk (at 26) pastes after 8 rows were inserted at 26 → template header 27 is at 35;
+      // Dec 6 chunk (at 10) after another 8 above it → 43. Each: header, 6 slot rows, spacer.
+      const block = (h: number) => [h, ...Array(6).fill(h + 1), h + 7];
+      expect(sources).toEqual([...block(35), ...block(43)]);
     });
 
     it("adds a missing month's banner at the right place", () => {
@@ -289,6 +308,23 @@ describe("buildAppendPlan", () => {
       expect(banner.start?.rowIndex).toBe(8);
       expect(banner.rows![0].values![0].userEnteredValue?.stringValue).toBe("NOVEMBER 2026");
     });
+  });
+
+  it("builds blocks with any number of slots", () => {
+    const youth = { ...spec("y1", "2027-01-10", "Youth Service"), slots: ["Opener", "Worship", "Response"], slotIds: ["a", "b", "c"] };
+    const plan = buildAppendPlan(ctx(), [youth], "NOW");
+    expect(describeEvent({ date: "2027-01-10", eventType: "Youth Service" })).toEqual({
+      title: "Youth Service",
+      headerText: "YOUTH SERVICE  •  Sun, January 10, 2027",
+    });
+    // header 522, slots 523–525, spacer 526 → 5 rows
+    expect(plan.placements[0]).toMatchObject({ headerRow: 522, slotRows: [523, 524, 525], lineupRows: [374, 375, 376] });
+    const [block] = cellsFor(plan.requests, SL);
+    expect(block.rows!.slice(1).map((r) => r.values![0].userEnteredValue?.stringValue)).toEqual(["Opener", "Worship", "Response"]);
+    const [lineupRows] = cellsFor(plan.requests, LN);
+    expect(lineupRows.rows).toHaveLength(3);
+    const pastes = plan.requests.filter((r) => r.copyPaste).map((r) => r.copyPaste!.destination!.startRowIndex! + 1);
+    expect(pastes).toEqual([522, 523, 524, 525, 526]);
   });
 
   it("returns no requests for an empty list", () => {

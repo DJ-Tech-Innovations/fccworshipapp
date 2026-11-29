@@ -2,7 +2,8 @@
 
 import { CalendarPlus, ChevronRight, Mic, Mic2, Music2 } from "lucide-react";
 import Link from "next/link";
-import { EmptyState, EventTypeBadge, LinkButton } from "@/components/app/bits";
+import { EmptyState, LinkButton } from "@/components/app/bits";
+import { EventTypeBadge } from "@/components/event-type-badge";
 import { useSessionUser, useCan } from "@/components/app/session-context";
 import { EventCard } from "@/components/lineup/event-card";
 import { Skeleton } from "@/components/ui/skeleton";

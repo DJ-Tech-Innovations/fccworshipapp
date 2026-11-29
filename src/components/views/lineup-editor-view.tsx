@@ -1,11 +1,12 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, CalendarX2, Copy, History, Save, Send, Lock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarX2, Copy, History, ListOrdered, Loader2, Lock, Save, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { EmptyState, EventTypeBadge, LinkButton, Panel, StatusBadge } from "@/components/app/bits";
+import { EmptyState, LinkButton, Panel, StatusBadge } from "@/components/app/bits";
+import { EventTypeBadge } from "@/components/event-type-badge";
 import { RequirePermission } from "@/components/app/require-permission";
 import { useCan, useSessionUser } from "@/components/app/session-context";
 import { SongCombobox } from "@/components/editor/song-combobox";
@@ -13,7 +14,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useAvailability, useEvents, useKeyOptions, useQueueChange, useSongs } from "@/hooks/queries";
+import { useAvailability, useEvents, useKeyOptions, useQueueChange, useSongs, useSync, useSyncState } from "@/hooks/queries";
+import { updateEventSlotsAction } from "@/app/actions/lineup";
+import { useOnline } from "@/components/app/offline-banner";
+import { newSlot, type SlotDraft, SlotsEditor, slotsProblem } from "@/components/editor/slots-editor";
 import { SLOT_FIELDS } from "@/lib/constants";
 import type { EventWithSlots, SlotValues } from "@/lib/db/types";
 import { isDone, songHistory } from "@/lib/queries";
@@ -73,6 +77,7 @@ function LineupEditor({ id }: { id: string }) {
   const [leader, setLeader] = useState("");
   const [form, setForm] = useState<Record<number, EditableValues>>({});
   const [copyOpen, setCopyOpen] = useState(false);
+  const [slotsOpen, setSlotsOpen] = useState(false);
   const initialized = useRef(false);
 
   const reset = (e: EventWithSlots) => {
@@ -191,6 +196,13 @@ function LineupEditor({ id }: { id: string }) {
             className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
           >
             <Copy className="size-4" aria-hidden /> Copy from another service
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlotsOpen(true)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
+          >
+            <ListOrdered className="size-4" aria-hidden /> Edit slots
           </button>
         </div>
       </Panel>
@@ -344,6 +356,19 @@ function LineupEditor({ id }: { id: string }) {
         </div>
       </div>
 
+      {slotsOpen && (
+        <EditSlotsDialog
+          event={event}
+          dirty={dirty}
+          onClose={() => setSlotsOpen(false)}
+          onSaved={() => {
+            // Reload the form from the updated service once the sync brings it in.
+            initialized.current = false;
+            setSlotsOpen(false);
+          }}
+        />
+      )}
+
       <CopyFromDialog
         open={copyOpen}
         onOpenChange={setCopyOpen}
@@ -369,6 +394,87 @@ function LineupEditor({ id }: { id: string }) {
         }}
       />
     </div>
+  );
+}
+
+/** Add, remove, rename and reorder this service's slots (changes the sheet right away). */
+function EditSlotsDialog({
+  event,
+  dirty,
+  onClose,
+  onSaved,
+}: {
+  event: EventWithSlots;
+  dirty: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const online = useOnline();
+  const sync = useSync();
+  const { outbox } = useSyncState();
+  const [slots, setSlots] = useState<SlotDraft[]>(() => event.slots.map((x) => newSlot(x.slot, x.id)));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const waiting = outbox.some((i) => "eventId" in i.op && i.op.eventId === event.id);
+  const removedWithSongs = event.slots.filter((x) => x.song_title && !slots.some((d) => d.id === x.id));
+
+  const save = () => {
+    const problem =
+      slotsProblem(slots) ??
+      (!online
+        ? "Changing slots needs internet."
+        : dirty
+          ? "Save or discard your song changes first, then edit the slots."
+          : waiting
+            ? "This service has changes that haven't synced yet. Tap Sync first."
+            : null);
+    if (problem) return setError(problem);
+    setError(null);
+    start(async () => {
+      const res = await updateEventSlotsAction({ eventId: event.id, slots: slots.map((x) => ({ id: x.id, name: x.name.trim() })) });
+      if (!res.ok) return setError(res.error);
+      toast.success(`Slots updated — ${res.data.slots} slot${res.data.slots === 1 ? "" : "s"}`);
+      onSaved();
+      await sync();
+    });
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl p-5 sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Song slots · {event.title}</DialogTitle>
+          <DialogDescription>
+            Rename, reorder, add or remove slots. Songs move with their slot. This updates the Google Sheet right away.
+          </DialogDescription>
+        </DialogHeader>
+        <SlotsEditor value={slots} onChange={setSlots} label="Slots for this service" />
+        {removedWithSongs.length > 0 && (
+          <p className="rounded-xl bg-cream px-3 py-2 text-sm text-cream-foreground">
+            Removing {removedWithSongs.map((x) => `“${x.slot}” (${x.song_title})`).join(", ")} also removes{" "}
+            {removedWithSongs.length === 1 ? "its song" : "their songs"} from this lineup.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 font-semibold hover:bg-muted">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={pending}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            {pending && <Loader2 className="size-4 animate-spin" aria-hidden />} Save slots
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

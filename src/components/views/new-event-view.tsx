@@ -9,6 +9,9 @@ import { PageHeader, Panel } from "@/components/app/bits";
 import { useOnline } from "@/components/app/offline-banner";
 import { Input } from "@/components/ui/input";
 import { useEvents, useSync, useSyncState } from "@/hooks/queries";
+import { useServiceTypes } from "@/components/app/session-context";
+import { SlotsEditor, type SlotDraft, slotsFromNames, slotsProblem } from "@/components/editor/slots-editor";
+import { BUILT_IN_TYPE_LABELS, defaultSlotsFor } from "@/lib/service-types";
 import { MONTH_NAMES, SAMBANG_GABI_END_DAY, SAMBANG_GABI_START_DAY } from "@/lib/constants";
 import type { CreateEventsResult } from "@/lib/db/events-create";
 import { allSundaysOfYear, dayOfWeek, formatLongDate, formatShortDate, isIsoDate, parseIsoDate, toIsoDate, todayManila } from "@/lib/time";
@@ -27,7 +30,10 @@ export function NewEventView() {
   const thisYear = parseIsoDate(todayManila()).year;
   const [mode, setMode] = useState<Mode>("single");
   const [date, setDate] = useState("");
-  const [singleType, setSingleType] = useState<"Sunday Service" | "Sambang Gabi">("Sunday Service");
+  const serviceTypes = useServiceTypes();
+  // Types for "Single date" (Special has its own tab).
+  const singleTypes = serviceTypes.filter((t) => t.label !== "Special");
+  const [singleType, setSingleType] = useState(singleTypes[0]?.label ?? "Sunday Service");
   const [occasion, setOccasion] = useState("");
   const [specialTitle, setSpecialTitle] = useState("");
   const thisMonth = parseIsoDate(todayManila()).month;
@@ -37,6 +43,12 @@ export function NewEventView() {
   const [result, setResult] = useState<CreateEventsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [slots, setSlots] = useState<SlotDraft[]>(() =>
+    slotsFromNames(defaultSlotsFor(serviceTypes, singleTypes[0]?.label ?? "Sunday Service")),
+  );
+  /** Starts the slot list from a type's defaults (when the type or tab changes). */
+  const resetSlotsTo = (type: string) => setSlots(slotsFromNames(defaultSlotsFor(serviceTypes, type)));
+  const isBuiltIn = (t: string) => BUILT_IN_TYPE_LABELS.includes(t);
 
   const existing = useMemo(() => new Set((data?.events ?? []).map((e) => `${e.date}|${e.eventType}`)), [data]);
 
@@ -66,13 +78,14 @@ export function NewEventView() {
 
   // What's still missing, explained instead of silently greying out the button.
   const missing =
-    mode !== "bulk" && !isIsoDate(date)
+    slotsProblem(slots) ??
+    (mode !== "bulk" && !isIsoDate(date)
       ? "Pick a date first (tap the calendar icon in the Date box)."
       : mode === "special" && specialTitle.trim().length < 2
         ? "Give the special service a name."
         : mode === "bulk" && bulkNew.length === 0
           ? "All of these services already exist — nothing new to add."
-          : null;
+          : null);
 
   const submit = () => {
     setResult(null);
@@ -81,14 +94,21 @@ export function NewEventView() {
       return;
     }
     setError(null);
+    const slotNames = slots.map((x) => x.name.trim());
     const payload =
       mode === "single"
-        ? { mode: "single", date, eventType: singleType, title: singleType === "Sunday Service" ? occasion || undefined : undefined }
+        ? {
+            mode: "single",
+            date,
+            eventType: singleType,
+            title: singleType === "Sambang Gabi" ? undefined : occasion.trim() || undefined,
+            slots: slotNames,
+          }
         : mode === "special"
-          ? { mode: "special", date, title: specialTitle }
+          ? { mode: "special", date, title: specialTitle, slots: slotNames }
           : bulk === "sundays-month"
-            ? { mode: bulk, year, month }
-            : { mode: bulk, year };
+            ? { mode: bulk, year, month, slots: slotNames }
+            : { mode: bulk, year, slots: slotNames };
     start(async () => {
       const res = await createEventsAction(payload);
       if (!res.ok) {
@@ -125,6 +145,9 @@ export function NewEventView() {
               setMode(id);
               setResult(null);
               setError(null);
+              resetSlotsTo(
+                id === "single" ? singleType : id === "special" ? "Special" : bulk === "sambang-gabi" ? "Sambang Gabi" : "Sunday Service",
+              );
             }}
             className={cn(
               "flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-muted-foreground",
@@ -147,16 +170,29 @@ export function NewEventView() {
               Type
               <select
                 value={singleType}
-                onChange={(e) => setSingleType(e.target.value as typeof singleType)}
+                onChange={(e) => {
+                  setSingleType(e.target.value);
+                  resetSlotsTo(e.target.value);
+                }}
                 className="mt-1 h-12 w-full rounded-xl border border-input bg-background px-3 text-base"
               >
-                <option>Sunday Service</option>
-                <option>Sambang Gabi</option>
+                {singleTypes.map((t) => (
+                  <option key={t.id} value={t.label}>
+                    {t.label}
+                  </option>
+                ))}
               </select>
             </label>
             {singleType === "Sunday Service" && (
               <label className="block text-sm font-medium">
                 Occasion <span className="font-normal text-muted-foreground">(optional, e.g. Palm Sunday)</span>
+                <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} maxLength={80} className={inputCls} />
+              </label>
+            )}
+            {!isBuiltIn(singleType) && (
+              <label className="block text-sm font-medium">
+                Name{" "}
+                <span className="font-normal text-muted-foreground">(optional, e.g. Youth Camp Night 1 — otherwise “{singleType}”)</span>
                 <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} maxLength={80} className={inputCls} />
               </label>
             )}
@@ -205,7 +241,10 @@ export function NewEventView() {
                     name="bulk"
                     value={value}
                     checked={bulk === value}
-                    onChange={() => setBulk(value)}
+                    onChange={() => {
+                      setBulk(value);
+                      resetSlotsTo(value === "sambang-gabi" ? "Sambang Gabi" : "Sunday Service");
+                    }}
                     className="size-4 accent-[var(--primary)]"
                   />
                   {label}
@@ -256,6 +295,15 @@ export function NewEventView() {
             </p>
           </>
         )}
+
+        <SlotsEditor
+          value={slots}
+          onChange={(next) => {
+            setSlots(next);
+            setError(null);
+          }}
+          hint={`Starts from the “${mode === "special" ? "Special" : mode === "bulk" ? bulkType : singleType}” type's slots. Changes here apply to ${mode === "bulk" ? "these services" : "this service"} only.`}
+        />
 
         {warnings.map((w) => (
           <p key={w} className="rounded-xl bg-cream px-3 py-2 text-sm text-cream-foreground">

@@ -1,5 +1,5 @@
 import type { sheets_v4 } from "googleapis";
-import { type EventType, MONTH_NAMES, SLOT_FIELDS, SLOT_NAMES, type SlotField } from "../constants";
+import { type EventType, MONTH_NAMES, SLOT_FIELDS, type SlotField } from "../constants";
 import { formatHeaderDate, monthBannerLabel, nowManilaIso, parseIsoDate, sundayOrdinal } from "../time";
 import { defaultMirrorFormula, retargetFormula } from "./formula";
 import { BLOCK, SONG_LINEUP_FIELD_COLUMN, TABS } from "./schema";
@@ -22,6 +22,8 @@ export interface NewEventInput {
   eventType: EventType;
   /** Special: the service name. Sunday: optional occasion, e.g. "Palm Sunday". */
   title?: string;
+  /** Song slots for this service (defaults to the type's slots). */
+  slots?: string[];
 }
 
 export interface NewEventSpec {
@@ -30,6 +32,9 @@ export interface NewEventSpec {
   eventType: EventType;
   title: string;
   headerText: string;
+  /** Slot names, in order. */
+  slots: string[];
+  /** One id per slot. */
   slotIds: string[];
 }
 
@@ -57,6 +62,11 @@ export function describeEvent(input: NewEventInput): { title: string; headerText
       const name = extra || "Special Service";
       return { title: name, headerText: [name.toUpperCase(), dateText].join(HEADER_SEPARATOR) };
     }
+    default: {
+      // Admin-added types, e.g. "Youth Service": the optional title, else the type name.
+      const name = extra || input.eventType;
+      return { title: name, headerText: [name.toUpperCase(), dateText].join(HEADER_SEPARATOR) };
+    }
   }
 }
 
@@ -73,11 +83,13 @@ export interface AppendContext {
     existingBanners: string[];
     /** Header row of an existing block to copy formatting from (1-based). */
     templateHeaderRow: number;
+    /** Number of slot rows in that template block (its spacer follows them). Default 6. */
+    templateSlotCount?: number;
     /** An existing month banner row to copy formatting from, if any. */
     templateBannerRow: number | null;
     /** Rows between a banner and the first block header after it. */
     bannerGap: number;
-    /** Pixel heights: [banner, ...gap rows] and [header, 6 slots, spacer]. */
+    /** Pixel heights: [banner, ...gap rows] and the template block's [header, ...slots, spacer]. */
     bannerHeights: (number | null)[];
     blockHeights: (number | null)[];
     /** Frozen columns on "Song Lineup" (merges can't cross them, so they're lifted while adding). */
@@ -159,10 +171,20 @@ function growRequest(sheetId: number, rowCount: number, neededLastRow: number): 
 export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now: string = nowManilaIso()): AppendPlan {
   const sl = ctx.songLineup;
   const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
-  for (const ev of sorted) if (ev.slotIds.length !== BLOCK.slotCount) throw new Error("Each event needs exactly 6 slot ids");
+  for (const ev of sorted) {
+    if (ev.slots.length === 0 || ev.slotIds.length !== ev.slots.length) throw new Error("Each event needs one id per slot");
+  }
   if (sorted.length === 0) return { requests: [], placements: [], bannersAdded: [] };
 
-  const blockRows = 1 + BLOCK.slotCount + 1; // header + slots + spacer
+  // Each block: header + its slots + spacer. Formatting comes from the template
+  // block's header, first slot row (repeated per slot) and spacer.
+  const blockRowsOf = (ev: NewEventSpec) => ev.slots.length + 2;
+  const tplSlots = sl.templateSlotCount ?? BLOCK.slotCount;
+  const tplHeights = {
+    header: sl.blockHeights[0] ?? null,
+    slot: sl.blockHeights[1] ?? null,
+    spacer: sl.blockHeights[tplSlots + 1] ?? sl.blockHeights.at(-1) ?? null,
+  };
   const bannerRows = 1 + sl.bannerGap;
   // After the spacer that follows the last block. Anything below that (the
   // "Salamat po!" footer) is pushed down by inserting rows.
@@ -209,7 +231,7 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
 
   for (const anchor of [...groups.keys()].sort((a, b) => b - a)) {
     const group = groups.get(anchor)!;
-    const size = group.reduce((n, it) => n + (it.banner ? bannerRows : 0) + blockRows, 0);
+    const size = group.reduce((n, it) => n + (it.banner ? bannerRows : 0) + blockRowsOf(it.ev), 0);
     const insertRows: sheets_v4.Schema$Request = {
       insertDimension: {
         range: { sheetId: sl.sheetId, dimension: "ROWS", startIndex: anchor - 1, endIndex: anchor - 1 + size },
@@ -244,14 +266,19 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
         );
         cursor += bannerRows;
       }
-      slReqs.push(
-        {
-          copyPaste: {
-            source: gridRange(sl.sheetId, shifted(sl.templateHeaderRow), blockRows),
-            destination: gridRange(sl.sheetId, cursor, blockRows),
-            pasteType: "PASTE_FORMAT",
-          },
+      const n = it.ev.slots.length;
+      const tpl = shifted(sl.templateHeaderRow);
+      const paste = (sourceRow: number, destRow: number): sheets_v4.Schema$Request => ({
+        copyPaste: {
+          source: gridRange(sl.sheetId, sourceRow, 1),
+          destination: gridRange(sl.sheetId, destRow, 1),
+          pasteType: "PASTE_FORMAT",
         },
+      });
+      slReqs.push(
+        paste(tpl, cursor),
+        ...Array.from({ length: n }, (_, i) => paste(tpl + 1, cursor + 1 + i)),
+        paste(tpl + tplSlots + 1, cursor + n + 1),
         { unmergeCells: { range: gridRange(sl.sheetId, cursor, 1) } },
         {
           mergeCells: {
@@ -265,20 +292,20 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
             mergeType: "MERGE_ALL",
           },
         },
-        ...heightRequests(sl.sheetId, cursor, sl.blockHeights),
+        ...heightRequests(sl.sheetId, cursor, [tplHeights.header, ...Array.from({ length: n }, () => tplHeights.slot), tplHeights.spacer]),
         {
           updateCells: {
             start: { sheetId: sl.sheetId, rowIndex: cursor - 1, columnIndex: 0 },
             rows: [
               { values: [text(it.ev.headerText), blank, blank, blank, text(BLOCK.leaderLabel)] },
-              ...SLOT_NAMES.map((name) => ({ values: [text(name)] })),
+              ...it.ev.slots.map((name) => ({ values: [text(name)] })),
             ],
             fields: "userEnteredValue",
           },
         },
       );
       headerAtInsert.set(it.ev.id, { row: cursor, anchor });
-      cursor += blockRows;
+      cursor += blockRowsOf(it.ev);
     }
   }
 
@@ -296,7 +323,7 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
 
   for (const { ev } of items) {
     const headerRow = finalHeaderRow(ev.id);
-    const slotRows = Array.from({ length: BLOCK.slotCount }, (_, i) => headerRow + 1 + i);
+    const slotRows = ev.slots.map((_, i) => headerRow + 1 + i);
     const { year } = parseIsoDate(ev.date);
     const leaderTarget = { col: BLOCK.leaderInputMerge.start, row: headerRow };
     const leaderFormula = ctx.events.leaderTemplate
@@ -316,7 +343,7 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
     eventsRowsData.push({ values: ctx.events.headers.map((h) => eventRecord[h] ?? blank) });
 
     const lineupRows: number[] = [];
-    SLOT_NAMES.forEach((slot, i) => {
+    ev.slots.forEach((slot, i) => {
       const record: Record<string, CellData> = {
         id: text(ev.slotIds[i]),
         event_id: text(ev.id),
@@ -343,7 +370,7 @@ export function buildAppendPlan(ctx: AppendContext, events: NewEventSpec[], now:
 
     placements.push({ eventId: ev.id, headerRow, slotRows, eventsRow, lineupRows });
     eventsRow += 1;
-    lineupRow += BLOCK.slotCount;
+    lineupRow += ev.slots.length;
   }
 
   // Block headers merge A:D, which can't cross a frozen column: unfreeze while

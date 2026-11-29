@@ -6,6 +6,7 @@ import {
   getKeyOptions,
   getLineupSnapshot,
   getRolesSnapshot,
+  getServiceTypesSnapshot,
   getSongsSnapshot,
   getUsersSnapshot,
   invalidate,
@@ -13,6 +14,7 @@ import {
 } from "./cache";
 import type { EventWithSlots, SlotPatch, Song, SongUsage, User } from "./types";
 import { DEFAULT_ROLES, type RoleDef } from "../auth/permissions";
+import { DEFAULT_SERVICE_TYPES, type ServiceType } from "../service-types";
 import { saveSlots as saveSlotsImpl } from "./lineup-writes";
 
 /**
@@ -69,6 +71,16 @@ export async function getRoles(): Promise<RoleDef[]> {
   }
 }
 
+/** Service types (built-in + added by admins). Falls back to the built-ins for this request only. */
+export async function getServiceTypes(): Promise<ServiceType[]> {
+  try {
+    return await getServiceTypesSnapshot();
+  } catch (err) {
+    console.warn("[service types] using the built-in types for now:", err instanceof Error ? err.message : err);
+    return DEFAULT_SERVICE_TYPES;
+  }
+}
+
 export async function getAvailability(eventIds?: string[]) {
   const all = await getAvailabilitySnapshot();
   if (!eventIds) return all;
@@ -80,7 +92,7 @@ export { getKeyOptions };
 
 /** Forces fresh reads on the next request (manual "refresh"). */
 export function refreshAll(): void {
-  invalidate(TAGS.lineup, TAGS.songs, TAGS.availability, TAGS.users, TAGS.roles);
+  invalidate(TAGS.lineup, TAGS.songs, TAGS.availability, TAGS.users, TAGS.roles, TAGS.serviceTypes);
 }
 
 /* ───────────────────────────── Writes ───────────────────────────── */
@@ -90,6 +102,8 @@ export { createEvents, duplicateLineup } from "./events-create";
 export type { CreateEventsResult } from "./events-create";
 export { upsertSong, addMissingSongs, deleteSong } from "./songs";
 export { upsertRole, deleteRole } from "./roles";
+export { upsertServiceType, deleteServiceType } from "./service-types";
+export { updateEventSlots } from "./slot-structure";
 export { addUser, updateUser, getUserWithHash, listUsersWithHash, setAvailability, getThrottle, putThrottle } from "./people";
 
 /** Saves a single slot (the editor normally saves all six via `saveSlots`). */

@@ -117,6 +117,7 @@ export async function deleteRows(tab: string, sheetRows: number[]): Promise<void
 const APP_TABS: { title: string; headers: readonly string[]; hidden: boolean }[] = [
   { title: TABS.songs, headers: HEADERS.songs, hidden: true },
   { title: TABS.roles, headers: HEADERS.roles, hidden: true },
+  { title: TABS.serviceTypes, headers: HEADERS.serviceTypes, hidden: true },
   { title: TABS.loginThrottle, headers: HEADERS.loginThrottle, hidden: true },
   { title: TABS.users, headers: HEADERS.users, hidden: false },
   { title: TABS.availability, headers: HEADERS.availability, hidden: false },

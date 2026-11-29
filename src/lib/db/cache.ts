@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { DEFAULT_KEYS } from "../constants";
-import { parseAvailability, parseEvents, parseLineup, parseRoles, parseSongs, parseUsers } from "./parse";
+import { parseAvailability, parseEvents, parseLineup, parseRoles, parseServiceTypes, parseSongs, parseUsers } from "./parse";
+import type { ServiceType } from "../service-types";
 import type { RoleDef } from "../auth/permissions";
 import { readTables } from "./sheets";
 import { ensureBootstrapped } from "./bootstrap";
@@ -22,6 +23,7 @@ export const TAGS = {
   availability: "sheet:availability",
   keys: "sheet:keys",
   roles: "sheet:roles",
+  serviceTypes: "sheet:service-types",
 } as const;
 export type CacheTag = (typeof TAGS)[keyof typeof TAGS];
 
@@ -80,6 +82,16 @@ export async function getRolesSnapshot(): Promise<RoleDef[]> {
   await ensureBootstrapped();
   const tables = await readTables([TABS.roles]);
   return parseRoles(tables[TABS.roles]);
+}
+
+export async function getServiceTypesSnapshot(): Promise<ServiceType[]> {
+  "use cache";
+  cacheTag(TAGS.serviceTypes);
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+  // Errors are thrown (never cached); getServiceTypes() decides the fallback.
+  await ensureBootstrapped();
+  const tables = await readTables([TABS.serviceTypes]);
+  return parseServiceTypes(tables[TABS.serviceTypes]);
 }
 
 export async function getAvailabilitySnapshot(): Promise<Availability[]> {

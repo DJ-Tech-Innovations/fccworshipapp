@@ -345,8 +345,22 @@ function applyRequest(ss, r, notes) {
   }
   if (r.deleteDimension) {
     const d = r.deleteDimension.range;
-    sheetById(ss, d.sheetId || 0).deleteRows(d.startIndex + 1, d.endIndex - d.startIndex);
-    return null;
+    const sheet = sheetById(ss, d.sheetId || 0);
+    const count = d.endIndex - d.startIndex;
+    // Keep what was there (values and formulas) so a failed batch can put it back.
+    const width = Math.max(1, sheet.getLastColumn());
+    const range = sheet.getRange(d.startIndex + 1, 1, count, width);
+    const formulas = range.getFormulas();
+    const saved = range.getValues().map(function (row, i) {
+      return row.map(function (v, j) {
+        return formulas[i][j] || v;
+      });
+    });
+    sheet.deleteRows(d.startIndex + 1, count);
+    return function () {
+      sheet.insertRowsBefore(d.startIndex + 1, count);
+      sheet.getRange(d.startIndex + 1, 1, count, width).setValues(saved);
+    };
   }
   if (r.copyPaste) {
     // PASTE_FORMAT copies colours, borders, fonts, merges and the Key dropdown.

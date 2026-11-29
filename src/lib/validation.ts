@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AVAILABILITY_STATUSES, EVENT_STATUSES, EVENT_TYPES, ROLE_ID_RE, SLOT_FIELDS } from "./constants";
+import { AVAILABILITY_STATUSES, EVENT_STATUSES, MAX_SLOT_NAME, MAX_SLOTS, ROLE_ID_RE, SLOT_FIELDS } from "./constants";
 import { PERMISSION_IDS, ROLE_COLORS } from "./auth/permissions";
 
 export const roleIdSchema = z.string().regex(ROLE_ID_RE, "Invalid role");
@@ -51,13 +51,13 @@ export const saveLineupSchema = z.object({
   slots: z
     .array(
       z.object({
-        slotOrder: z.number().int().min(1).max(6),
+        slotOrder: z.number().int().min(1).max(MAX_SLOTS),
         values: slotValuesSchema,
         expected: expectedSchema,
       }),
     )
     .min(1)
-    .max(6),
+    .max(MAX_SLOTS),
   worshipLeader: z.object({ value: shortText(100), expected: z.string().max(200) }).optional(),
   publish: z.boolean().optional(),
 });
@@ -70,18 +70,44 @@ export const setLeaderSchema = z.object({
 
 export const setStatusSchema = z.object({ eventId: idSchema, status: z.enum(EVENT_STATUSES) });
 
+export const slotNamesSchema = z
+  .array(z.string().trim().min(1, "Slot names can't be empty").max(MAX_SLOT_NAME))
+  .min(1, "A service needs at least one song slot")
+  .max(MAX_SLOTS, `A service can have at most ${MAX_SLOTS} song slots`);
+
+/** Each mode may pass its own slot list; otherwise the service type's defaults are used. */
 export const createEventsSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("single"),
     date: isoDateSchema,
-    eventType: z.enum(EVENT_TYPES),
+    eventType: z.string().trim().min(1).max(40),
     title: shortText(80).optional(),
+    slots: slotNamesSchema.optional(),
   }),
-  z.object({ mode: z.literal("special"), date: isoDateSchema, title: shortText(80).min(2, "Give the service a name") }),
-  z.object({ mode: z.literal("sundays"), year: z.number().int().min(2024).max(2100) }),
-  z.object({ mode: z.literal("sundays-month"), year: z.number().int().min(2024).max(2100), month: z.number().int().min(1).max(12) }),
-  z.object({ mode: z.literal("sambang-gabi"), year: z.number().int().min(2024).max(2100) }),
+  z.object({
+    mode: z.literal("special"),
+    date: isoDateSchema,
+    title: shortText(80).min(2, "Give the service a name"),
+    slots: slotNamesSchema.optional(),
+  }),
+  z.object({ mode: z.literal("sundays"), year: z.number().int().min(2024).max(2100), slots: slotNamesSchema.optional() }),
+  z.object({
+    mode: z.literal("sundays-month"),
+    year: z.number().int().min(2024).max(2100),
+    month: z.number().int().min(1).max(12),
+    slots: slotNamesSchema.optional(),
+  }),
+  z.object({ mode: z.literal("sambang-gabi"), year: z.number().int().min(2024).max(2100), slots: slotNamesSchema.optional() }),
 ]);
+
+/** A service's slots after editing: existing slots keep their id; new ones have none. */
+export const editSlotsSchema = z.object({
+  eventId: idSchema,
+  slots: z
+    .array(z.object({ id: idSchema.optional(), name: z.string().trim().min(1, "Slot names can't be empty").max(MAX_SLOT_NAME) }))
+    .min(1, "A service needs at least one song slot")
+    .max(MAX_SLOTS, `A service can have at most ${MAX_SLOTS} song slots`),
+});
 
 export const duplicateSchema = z.object({ sourceEventId: idSchema, targetEventId: idSchema });
 
@@ -128,4 +154,12 @@ export const roleSchema = z.object({
   color: z.enum(ROLE_COLORS),
   permissions: z.array(z.enum(PERMISSION_IDS)).max(PERMISSION_IDS.length),
   showOnLogin: z.boolean(),
+});
+
+export const serviceTypeSchema = z.object({
+  /** Empty for a new type. */
+  id: z.string().max(40).default(""),
+  label: z.string().trim().min(2, "Give the service type a name").max(40),
+  color: z.enum(ROLE_COLORS),
+  defaultSlots: slotNamesSchema,
 });

@@ -6,9 +6,22 @@ import { authorize } from "@/lib/auth/dal";
 import { ForbiddenError } from "@/lib/auth/permissions";
 import { z } from "zod";
 import { ADMIN_ROLE, BUILT_IN_ROLES, ROLE_ID_RE, roleIdFromLabel } from "@/lib/constants";
-import { addUser, deleteRole, getRoles, listUsersWithHash, NotFoundError, updateUser, upsertRole } from "@/lib/db";
+import {
+  addUser,
+  deleteRole,
+  deleteServiceType,
+  getEvents,
+  getRoles,
+  getServiceTypes,
+  listUsersWithHash,
+  NotFoundError,
+  updateUser,
+  upsertRole,
+  upsertServiceType,
+} from "@/lib/db";
+import { BUILT_IN_TYPE_LABELS } from "@/lib/service-types";
 import { PERMISSION_IDS } from "@/lib/auth/permissions";
-import { addUserSchema, roleIdSchema, roleSchema, updateUserSchema } from "@/lib/validation";
+import { addUserSchema, roleIdSchema, roleSchema, serviceTypeSchema, updateUserSchema } from "@/lib/validation";
 
 const BCRYPT_COST = 12;
 
@@ -69,6 +82,42 @@ export async function deleteRoleAction(input: unknown): Promise<ActionResult<und
       );
     }
     await deleteRole(id);
+    return undefined;
+  });
+}
+
+export async function saveServiceTypeAction(input: unknown): Promise<ActionResult<{ id: string }>> {
+  return runAction(async () => {
+    await authorize("users:manage");
+    const data = serviceTypeSchema.parse(input);
+    const types = await getServiceTypes();
+    const isNew = data.id === "";
+    const existing = isNew ? undefined : types.find((t) => t.id === data.id);
+    if (!isNew && !existing) throw new NotFoundError("That service type no longer exists.");
+    const clash = types.find((t) => t.label.toLowerCase() === data.label.toLowerCase() && t.id !== existing?.id);
+    if (clash) throw new ForbiddenError(`A service type called "${data.label}" already exists.`);
+    if (existing && existing.label !== data.label) {
+      // Services store the type's name, so a name can only change while nothing uses it.
+      if (BUILT_IN_TYPE_LABELS.includes(existing.label)) throw new ForbiddenError("Built-in service types can't be renamed.");
+      const used = (await getEvents()).events.some((e) => e.eventType === existing.label);
+      if (used) throw new ForbiddenError(`"${existing.label}" is already used by services, so it can't be renamed.`);
+    }
+    const id = existing?.id ?? (roleIdFromLabel(data.label) || `type_${Date.now()}`);
+    await upsertServiceType({ id, label: data.label, color: data.color, defaultSlots: data.defaultSlots });
+    return { id };
+  });
+}
+
+export async function deleteServiceTypeAction(input: unknown): Promise<ActionResult<undefined>> {
+  return runAction(async () => {
+    await authorize("users:manage");
+    const { id } = z.object({ id: z.string().min(1).max(40) }).parse(input);
+    const type = (await getServiceTypes()).find((t) => t.id === id);
+    if (!type) throw new NotFoundError("That service type no longer exists.");
+    if (BUILT_IN_TYPE_LABELS.includes(type.label)) throw new ForbiddenError("Built-in service types can be edited but not deleted.");
+    const count = (await getEvents()).events.filter((e) => e.eventType === type.label).length;
+    if (count) throw new ForbiddenError(`${count} ${count === 1 ? "service uses" : "services use"} "${type.label}". It can't be deleted.`);
+    await deleteServiceType(id);
     return undefined;
   });
 }

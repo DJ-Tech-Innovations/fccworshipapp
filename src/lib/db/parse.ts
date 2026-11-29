@@ -3,11 +3,14 @@ import {
   type AvailabilityStatus,
   EVENT_TYPES,
   type EventType,
+  MAX_SLOTS,
   MONTH_NAMES,
-  type Role,
   ROLE_ID_RE,
+  type Role,
+  SLOT_NAMES,
   roleIdFromLabel,
 } from "../constants";
+import { DEFAULT_SERVICE_TYPES, type ServiceType, splitSlots } from "../service-types";
 import { DEFAULT_ROLES, PERMISSION_IDS, type Permission, ROLE_COLORS, type RoleColor, type RoleDef } from "../auth/permissions";
 import { isIsoDate, parseIsoDate } from "../time";
 import { HEADERS } from "./schema";
@@ -24,13 +27,37 @@ export function parseMonth(value: string, date: string): number {
   return isIsoDate(date) ? parseIsoDate(date).month : 0;
 }
 
+/** Built-in names are normalised; anything else is an admin-added type, kept as typed. */
 export function parseEventType(value: string): EventType {
-  const lower = value.toLowerCase();
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
   const exact = EVENT_TYPES.find((t) => t.toLowerCase() === lower);
   if (exact) return exact;
-  if (lower.includes("sambang")) return "Sambang Gabi";
-  if (lower.includes("sunday")) return "Sunday Service";
-  return "Special";
+  if (!trimmed) return "Special";
+  if (lower === "sambang gabi" || lower === "sambanggabi") return "Sambang Gabi";
+  if (lower === "sunday" || lower === "sunday service") return "Sunday Service";
+  return trimmed;
+}
+
+/** Service types from the hidden "ServiceTypes" tab; built-ins fall back to defaults. */
+export function parseServiceTypes(t: Table): ServiceType[] {
+  const fromSheet: ServiceType[] = [];
+  if (t.headers.length) {
+    requireColumns(t, HEADERS.serviceTypes);
+    for (const r of t.rows) {
+      const label = str(t, r, "label");
+      if (!label || fromSheet.some((x) => x.label.toLowerCase() === label.toLowerCase())) continue;
+      const color = str(t, r, "color").toLowerCase();
+      fromSheet.push({
+        id: str(t, r, "id") || roleIdFromLabel(label),
+        label,
+        color: (ROLE_COLORS as readonly string[]).includes(color) ? (color as RoleColor) : "slate",
+        defaultSlots: splitSlots(str(t, r, "default_slots")).slice(0, MAX_SLOTS),
+      });
+    }
+  }
+  const missing = DEFAULT_SERVICE_TYPES.filter((d) => !fromSheet.some((x) => x.label.toLowerCase() === d.label.toLowerCase()));
+  return [...fromSheet, ...missing].map((x) => (x.defaultSlots.length ? x : { ...x, defaultSlots: [...SLOT_NAMES] }));
 }
 
 /** Dates may come back as text "YYYY-MM-DD"; tolerate a few common variants. */

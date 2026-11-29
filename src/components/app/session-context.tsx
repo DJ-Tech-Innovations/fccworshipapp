@@ -3,6 +3,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { can, type Permission, type RoleDef } from "@/lib/auth/permissions";
 import type { Role } from "@/lib/constants";
+import type { ServiceType } from "@/lib/service-types";
 
 export interface ClientUser {
   id: string;
@@ -11,10 +12,20 @@ export interface ClientUser {
   permissions: Permission[];
 }
 
-const SessionContext = createContext<{ user: ClientUser; roles: RoleDef[] } | null>(null);
+const SessionContext = createContext<{ user: ClientUser; roles: RoleDef[]; serviceTypes: ServiceType[] } | null>(null);
 
-export function SessionProvider({ user, roles, children }: { user: ClientUser; roles: RoleDef[]; children: ReactNode }) {
-  return <SessionContext value={{ user, roles }}>{children}</SessionContext>;
+export function SessionProvider({
+  user,
+  roles,
+  serviceTypes,
+  children,
+}: {
+  user: ClientUser;
+  roles: RoleDef[];
+  serviceTypes: ServiceType[];
+  children: ReactNode;
+}) {
+  return <SessionContext value={{ user, roles, serviceTypes }}>{children}</SessionContext>;
 }
 
 function useSessionContext() {
@@ -30,6 +41,11 @@ export function useSessionUser(): ClientUser {
 /** Every role (built-in and admin-created), for badges and role pickers. */
 export function useRoles(): RoleDef[] {
   return useSessionContext().roles;
+}
+
+/** Service types (built-in + added by admins) with their colours and default slots. */
+export function useServiceTypes(): ServiceType[] {
+  return useSessionContext().serviceTypes;
 }
 
 /** UI-only permission check; the server enforces the same rules. */

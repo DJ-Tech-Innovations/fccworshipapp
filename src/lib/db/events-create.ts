@@ -10,7 +10,7 @@ import { batchGetTabs, batchUpdate, forgetSheetProps, getSheetProps, readTables 
 import { type Cell, normalizeText, toTable } from "./table";
 import { StructureError, type LineupEvent, type SlotPatch } from "./types";
 import { saveSlots } from "./lineup-writes";
-import { SLOT_FIELDS } from "../constants";
+import { SLOT_FIELDS, SLOT_NAMES } from "../constants";
 
 function detectMonthStyle(grid: Cell[][]): MonthStyle {
   const t = toTable("", grid);
@@ -51,13 +51,17 @@ async function loadAppendContext(): Promise<{ ctx: AppendContext; existing: Line
   }
   const templateHeaderRow = headerRows.at(-1);
   if (!templateHeaderRow) throw new StructureError('No existing service block found on "Song Lineup" to copy.');
+  // How many slot rows the template block has (blocks are no longer always 6).
+  const templateEvent = Object.values(map.events).find((e) => e.headerRow === templateHeaderRow);
+  const templateSlotCount =
+    templateEvent && Object.keys(templateEvent.slots).length ? Object.keys(templateEvent.slots).length : BLOCK.slotCount;
   const templateBanner = banners.at(-1) ?? null;
   const nextHeader = templateBanner ? headerRows.find((h) => h > templateBanner.row) : undefined;
   const bannerGap = templateBanner && nextHeader ? Math.min(2, Math.max(0, nextHeader - templateBanner.row - 1)) : 0;
 
   // Row heights so new blocks look identical (copyPaste doesn't carry them).
   const heightRanges = [
-    `${quoteSheet(TABS.songLineup)}!A${templateHeaderRow}:A${templateHeaderRow + BLOCK.slotCount + 1}`,
+    `${quoteSheet(TABS.songLineup)}!A${templateHeaderRow}:A${templateHeaderRow + templateSlotCount + 1}`,
     ...(templateBanner ? [`${quoteSheet(TABS.songLineup)}!A${templateBanner.row}:A${templateBanner.row + bannerGap}`] : []),
   ];
   const meta = await (
@@ -75,12 +79,13 @@ async function loadAppendContext(): Promise<{ ctx: AppendContext; existing: Line
       rowCount: slProps.rowCount,
       frozenColumnCount: slProps.frozenColumnCount,
       lastUsedRow,
-      lastBlockEndRow: templateHeaderRow + BLOCK.slotCount,
+      lastBlockEndRow: templateHeaderRow + templateSlotCount,
+      templateSlotCount,
       existingBanners: banners.map((b) => b.label),
       templateHeaderRow,
       templateBannerRow: templateBanner?.row ?? null,
       bannerGap,
-      blockHeights: heights(0, BLOCK.slotCount + 2),
+      blockHeights: heights(0, templateSlotCount + 2),
       bannerHeights: templateBanner ? heights(1, bannerGap + 1) : [],
       blocks: Object.values(map.events)
         .filter((e) => e.headerRow > 0)
@@ -133,13 +138,15 @@ export async function createEvents(inputs: NewEventInput[]): Promise<CreateEvent
     }
     taken.add(key);
     const { title, headerText } = describeEvent(input);
+    const slots = input.slots?.length ? input.slots.map((x) => x.trim()).filter(Boolean) : [...SLOT_NAMES];
     specs.push({
       id: randomUUID(),
       date: input.date,
       eventType: input.eventType,
       title,
       headerText,
-      slotIds: Array.from({ length: BLOCK.slotCount }, () => randomUUID()),
+      slots,
+      slotIds: slots.map(() => randomUUID()),
     });
   }
   if (specs.length === 0) return { created: [], skipped };

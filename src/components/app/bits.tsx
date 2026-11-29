@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { EventStatus, EventType } from "@/lib/constants";
+import type { EventStatus } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: ReactNode; action?: ReactNode }) {
@@ -14,16 +14,6 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
       {action}
     </div>
   );
-}
-
-const TYPE_STYLES: Record<EventType, string> = {
-  "Sunday Service": "bg-secondary text-secondary-foreground",
-  "Sambang Gabi": "bg-cream text-cream-foreground",
-  Special: "bg-role-media text-role-media-foreground",
-};
-
-export function EventTypeBadge({ type, className }: { type: EventType; className?: string }) {
-  return <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold", TYPE_STYLES[type], className)}>{type}</span>;
 }
 
 export function StatusBadge({ status }: { status: EventStatus }) {

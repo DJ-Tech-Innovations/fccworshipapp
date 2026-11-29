@@ -3,12 +3,12 @@
 import { CalendarPlus, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyState, LinkButton, PageHeader } from "@/components/app/bits";
-import { useCan } from "@/components/app/session-context";
+import { useCan, useServiceTypes } from "@/components/app/session-context";
 import { EventCard } from "@/components/lineup/event-card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEvents } from "@/hooks/queries";
-import { EVENT_TYPES, type EventType, MONTH_NAMES } from "@/lib/constants";
+import { type EventType, MONTH_NAMES } from "@/lib/constants";
 import { filterEvents, type EventFilter } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +19,7 @@ type When = "upcoming" | "past" | "all";
 
 export function LineupsView() {
   const canCreate = useCan("event:create");
+  const serviceTypes = useServiceTypes();
   const { data, isPending } = useEvents();
   const [when, setWhen] = useState<When>("upcoming");
   const [filter, setFilter] = useState<EventFilter>({});
@@ -140,7 +141,7 @@ export function LineupsView() {
                 onChange={(e) => set({ eventType: (e.target.value || undefined) as EventType | undefined })}
               >
                 <option value="">All types</option>
-                {EVENT_TYPES.map((t) => (
+                {serviceTypes.map(({ label: t }) => (
                   <option key={t} value={t}>
                     {t}
                   </option>

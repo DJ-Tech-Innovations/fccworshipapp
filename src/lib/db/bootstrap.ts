@@ -4,6 +4,7 @@ import { TABS } from "./schema";
 import { rowFromRecord } from "./table";
 import { HEADERS } from "./schema";
 import { DEFAULT_ROLES } from "../auth/permissions";
+import { DEFAULT_SERVICE_TYPES, joinSlots } from "../service-types";
 
 /**
  * First-run setup: creates missing app tabs and, if the hidden "Songs" tab was
@@ -35,6 +36,14 @@ export async function ensureBootstrapped(): Promise<void> {
           permissions: r.permissions.join(", "),
           show_on_login: r.showOnLogin,
         }),
+      ),
+    );
+  }
+  if (created.includes(TABS.serviceTypes)) {
+    await appendRows(
+      TABS.serviceTypes,
+      DEFAULT_SERVICE_TYPES.map((t) =>
+        rowFromRecord([...HEADERS.serviceTypes], { id: t.id, label: t.label, color: t.color, default_slots: joinSlots(t.defaultSlots) }),
       ),
     );
   }

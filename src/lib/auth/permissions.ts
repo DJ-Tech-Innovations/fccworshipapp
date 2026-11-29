@@ -14,7 +14,7 @@ export const PERMISSION_LIST = [
   { id: "songs:delete", label: "Delete songs", hint: "Remove songs from the library" },
   { id: "availability:self", label: "Set own availability", hint: "Answer Available / Maybe / Can't make it" },
   { id: "availability:summary", label: "See team availability", hint: "Who can serve at each service" },
-  { id: "users:manage", label: "Manage team & roles", hint: "Add people, reset PINs, create and edit roles" },
+  { id: "users:manage", label: "Manage team, roles & service types", hint: "Add people, reset PINs, edit roles and service types" },
 ] as const;
 
 export type Permission = (typeof PERMISSION_LIST)[number]["id"];

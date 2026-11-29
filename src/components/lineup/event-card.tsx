@@ -1,6 +1,7 @@
 import { ChevronRight, Mic2 } from "lucide-react";
 import Link from "next/link";
-import { DoneBadge, EventTypeBadge, KeyBadge, StatusBadge } from "@/components/app/bits";
+import { DoneBadge, KeyBadge, StatusBadge } from "@/components/app/bits";
+import { EventTypeBadge } from "@/components/event-type-badge";
 import { isDone } from "@/lib/queries";
 import type { EventWithSlots } from "@/lib/db/types";
 import { MONTH_NAMES } from "@/lib/constants";

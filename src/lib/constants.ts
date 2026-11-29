@@ -1,6 +1,7 @@
 export const APP_NAME = "P&W Lineup";
 export const TIMEZONE = "Asia/Manila";
 
+/** The standard slots, used as defaults for the built-in service types. */
 export const SLOT_NAMES = [
   "Intercessory Prayer Song",
   "Praise 1",
@@ -15,8 +16,14 @@ export type SlotName = (typeof SLOT_NAMES)[number];
 export const SLOT_FIELDS = ["song_title", "artist_version", "key", "song_leader", "link", "notes", "submitted_by"] as const;
 export type SlotField = (typeof SLOT_FIELDS)[number];
 
+/** Built-in service types. Admins can add more (stored in the hidden "ServiceTypes" tab). */
 export const EVENT_TYPES = ["Sunday Service", "Sambang Gabi", "Special"] as const;
-export type EventType = (typeof EVENT_TYPES)[number];
+/** A service type's name, e.g. "Sunday Service" or an admin-added "Youth Service". */
+export type EventType = string;
+
+/** Limits for a service's song slots. */
+export const MAX_SLOTS = 15;
+export const MAX_SLOT_NAME = 60;
 
 export const EVENT_STATUSES = ["draft", "published"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
