@@ -93,8 +93,11 @@ export async function createEventsAction(input: unknown): Promise<ActionResult<C
       case "single":
         inputs = [{ date: data.date, eventType: data.eventType, title: data.title }];
         break;
+      case "dates":
+        inputs = data.dates.map((d) => ({ date: d.date, eventType: data.eventType, title: d.title }));
+        break;
       case "special":
-        inputs = [{ date: data.date, eventType: "Special", title: data.title }];
+        inputs = data.dates.map((date) => ({ date, eventType: "Special", title: data.title }));
         break;
       case "sundays":
         inputs = allSundaysOfYear(data.year).map((date) => ({ date, eventType: "Sunday Service" as const }));

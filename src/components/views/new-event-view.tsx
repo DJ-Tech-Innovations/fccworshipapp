@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CalendarRange, Loader2, Sparkles } from "lucide-react";
+import { CalendarDays, CalendarRange, Loader2, Plus, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useEvents, useSync, useSyncState } from "@/hooks/queries";
 import { useServiceTypes } from "@/components/app/session-context";
 import { SlotsEditor, type SlotDraft, slotsFromNames, slotsProblem } from "@/components/editor/slots-editor";
-import { BUILT_IN_TYPE_LABELS, defaultSlotsFor } from "@/lib/service-types";
+import { defaultSlotsFor } from "@/lib/service-types";
 import { MONTH_NAMES, SAMBANG_GABI_END_DAY, SAMBANG_GABI_START_DAY } from "@/lib/constants";
 import type { CreateEventsResult } from "@/lib/db/events-create";
 import { allSundaysOfYear, dayOfWeek, formatLongDate, formatShortDate, isIsoDate, parseIsoDate, toIsoDate, todayManila } from "@/lib/time";
@@ -29,12 +29,11 @@ export function NewEventView() {
   const { data } = useEvents();
   const thisYear = parseIsoDate(todayManila()).year;
   const [mode, setMode] = useState<Mode>("single");
-  const [date, setDate] = useState("");
+  const [rows, setRows] = useState<DateRow[]>(() => [newDateRow()]);
   const serviceTypes = useServiceTypes();
   // Types for "Single date" (Special has its own tab).
   const singleTypes = serviceTypes.filter((t) => t.label !== "Special");
   const [singleType, setSingleType] = useState(singleTypes[0]?.label ?? "Sunday Service");
-  const [occasion, setOccasion] = useState("");
   const [specialTitle, setSpecialTitle] = useState("");
   const thisMonth = parseIsoDate(todayManila()).month;
   const [bulk, setBulk] = useState<Bulk>("sundays-month");
@@ -48,7 +47,6 @@ export function NewEventView() {
   );
   /** Starts the slot list from a type's defaults (when the type or tab changes). */
   const resetSlotsTo = (type: string) => setSlots(slotsFromNames(defaultSlotsFor(serviceTypes, type)));
-  const isBuiltIn = (t: string) => BUILT_IN_TYPE_LABELS.includes(t);
 
   const existing = useMemo(() => new Set((data?.events ?? []).map((e) => `${e.date}|${e.eventType}`)), [data]);
 
@@ -66,26 +64,37 @@ export function NewEventView() {
   const bulkType = bulk === "sambang-gabi" ? "Sambang Gabi" : "Sunday Service";
   const bulkNew = bulkDates.filter((d) => !existing.has(`${d}|${bulkType}`));
 
+  // Dates picked on the Dates / Special tabs (empty rows are ignored).
+  const picked = rows.filter((r) => isIsoDate(r.date));
+  const rowType = mode === "special" ? "Special" : singleType;
+  const duplicate = picked.find((r, i) => picked.findIndex((x) => x.date === r.date) !== i);
+
   const warnings: string[] = [];
-  if (mode === "single" && isIsoDate(date)) {
-    if (singleType === "Sunday Service" && dayOfWeek(date) !== 0) warnings.push("That date isn't a Sunday.");
-    if (singleType === "Sambang Gabi") {
-      const { month, day } = parseIsoDate(date);
-      if (month !== 12 || day < SAMBANG_GABI_START_DAY || day > SAMBANG_GABI_END_DAY) warnings.push("Sambang Gabi runs Dec 14–23.");
+  if (mode !== "bulk") {
+    for (const { date } of picked) {
+      const d = formatShortDate(date);
+      if (rowType === "Sunday Service" && dayOfWeek(date) !== 0) warnings.push(`${d} isn't a Sunday.`);
+      if (rowType === "Sambang Gabi") {
+        const { month, day } = parseIsoDate(date);
+        if (month !== 12 || day < SAMBANG_GABI_START_DAY || day > SAMBANG_GABI_END_DAY) warnings.push(`${d}: Sambang Gabi runs Dec 14–23.`);
+      }
+      if (rowType !== "Special" && existing.has(`${date}|${rowType}`))
+        warnings.push(`${d}: a ${rowType} already exists on that date and will be skipped.`);
     }
-    if (existing.has(`${date}|${singleType}`)) warnings.push("A service of this type already exists on that date.");
   }
 
   // What's still missing, explained instead of silently greying out the button.
   const missing =
     slotsProblem(slots) ??
-    (mode !== "bulk" && !isIsoDate(date)
+    (mode !== "bulk" && picked.length === 0
       ? "Pick a date first (tap the calendar icon in the Date box)."
-      : mode === "special" && specialTitle.trim().length < 2
-        ? "Give the special service a name."
-        : mode === "bulk" && bulkNew.length === 0
-          ? "All of these services already exist — nothing new to add."
-          : null);
+      : mode !== "bulk" && duplicate
+        ? `${formatShortDate(duplicate.date)} is listed twice.`
+        : mode === "special" && specialTitle.trim().length < 2
+          ? "Give the special service a name."
+          : mode === "bulk" && bulkNew.length === 0
+            ? "All of these services already exist — nothing new to add."
+            : null);
 
   const submit = () => {
     setResult(null);
@@ -98,14 +107,13 @@ export function NewEventView() {
     const payload =
       mode === "single"
         ? {
-            mode: "single",
-            date,
+            mode: "dates",
             eventType: singleType,
-            title: singleType === "Sambang Gabi" ? undefined : occasion.trim() || undefined,
+            dates: picked.map((r) => ({ date: r.date, title: singleType === "Sambang Gabi" ? undefined : r.title.trim() || undefined })),
             slots: slotNames,
           }
         : mode === "special"
-          ? { mode: "special", date, title: specialTitle, slots: slotNames }
+          ? { mode: "special", dates: picked.map((r) => r.date), title: specialTitle, slots: slotNames }
           : bulk === "sundays-month"
             ? { mode: bulk, year, month, slots: slotNames }
             : { mode: bulk, year, slots: slotNames };
@@ -126,7 +134,7 @@ export function NewEventView() {
   };
 
   const tabs: { id: Mode; label: string; Icon: typeof CalendarDays }[] = [
-    { id: "single", label: "Single date", Icon: CalendarDays },
+    { id: "single", label: "Dates", Icon: CalendarDays },
     { id: "special", label: "Special", Icon: Sparkles },
     { id: "bulk", label: "Bulk", Icon: CalendarRange },
   ];
@@ -163,10 +171,6 @@ export function NewEventView() {
         {mode === "single" && (
           <>
             <label className="block text-sm font-medium">
-              Date
-              <Input type="date" value={date} onChange={(e) => (setDate(e.target.value), setError(null))} className={inputCls} />
-            </label>
-            <label className="block text-sm font-medium">
               Type
               <select
                 value={singleType}
@@ -183,19 +187,15 @@ export function NewEventView() {
                 ))}
               </select>
             </label>
-            {singleType === "Sunday Service" && (
-              <label className="block text-sm font-medium">
-                Occasion <span className="font-normal text-muted-foreground">(optional, e.g. Palm Sunday)</span>
-                <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} maxLength={80} className={inputCls} />
-              </label>
-            )}
-            {!isBuiltIn(singleType) && (
-              <label className="block text-sm font-medium">
-                Name{" "}
-                <span className="font-normal text-muted-foreground">(optional, e.g. Youth Camp Night 1 — otherwise “{singleType}”)</span>
-                <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} maxLength={80} className={inputCls} />
-              </label>
-            )}
+            <DateRows
+              rows={rows}
+              onChange={(next) => {
+                setRows(next);
+                setError(null);
+              }}
+              nameLabel={singleType === "Sunday Service" ? "Occasion" : singleType === "Sambang Gabi" ? null : "Name"}
+              namePlaceholder={singleType === "Sunday Service" ? "Optional, e.g. Palm Sunday" : `Optional — otherwise “${singleType}”`}
+            />
           </>
         )}
 
@@ -211,10 +211,14 @@ export function NewEventView() {
                 className={inputCls}
               />
             </label>
-            <label className="block text-sm font-medium">
-              Date
-              <Input type="date" value={date} onChange={(e) => (setDate(e.target.value), setError(null))} className={inputCls} />
-            </label>
+            <DateRows
+              rows={rows}
+              onChange={(next) => {
+                setRows(next);
+                setError(null);
+              }}
+              nameLabel={null}
+            />
           </>
         )}
 
@@ -323,7 +327,7 @@ export function NewEventView() {
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-50"
         >
           {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
-          {mode === "bulk" ? `Add ${bulkNew.length} services` : "Add service"}
+          {mode === "bulk" ? `Add ${bulkNew.length} services` : picked.length > 1 ? `Add ${picked.length} services` : "Add service"}
         </button>
         {!online && (
           <p className="text-center text-sm text-muted-foreground">
@@ -380,5 +384,79 @@ export function NewEventView() {
         </Panel>
       )}
     </div>
+  );
+}
+
+interface DateRow {
+  key: string;
+  date: string;
+  title: string;
+}
+
+let rowCounter = 0;
+function newDateRow(): DateRow {
+  rowCounter += 1;
+  return { key: `date-${rowCounter}`, date: "", title: "" };
+}
+
+const MAX_DATES = 60;
+
+/** One or more dates, each with an optional name/occasion. */
+function DateRows({
+  rows,
+  onChange,
+  nameLabel,
+  namePlaceholder,
+}: {
+  rows: DateRow[];
+  onChange: (rows: DateRow[]) => void;
+  /** Label for the per-date name field, or null to hide it. */
+  nameLabel: string | null;
+  namePlaceholder?: string;
+}) {
+  const set = (i: number, patch: Partial<DateRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium">{rows.length > 1 ? "Dates" : "Date"}</legend>
+      <ol className="mt-1 space-y-2">
+        {rows.map((r, i) => (
+          <li key={r.key} className={cn("grid gap-2", nameLabel ? "sm:grid-cols-[13rem_1fr_auto]" : "grid-cols-[1fr_auto]")}>
+            <Input
+              type="date"
+              value={r.date}
+              onChange={(e) => set(i, { date: e.target.value })}
+              aria-label={`Date ${i + 1}`}
+              className="h-12 rounded-xl text-base"
+            />
+            {nameLabel && (
+              <Input
+                value={r.title}
+                onChange={(e) => set(i, { title: e.target.value })}
+                maxLength={80}
+                placeholder={namePlaceholder}
+                aria-label={`${nameLabel} for date ${i + 1}`}
+                className="h-12 rounded-xl text-base"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => onChange(rows.length > 1 ? rows.filter((_, j) => j !== i) : [newDateRow()])}
+              className="flex size-12 items-center justify-center justify-self-end rounded-xl text-muted-foreground hover:bg-muted"
+              aria-label={rows.length > 1 ? `Remove date ${i + 1}` : "Clear date"}
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        onClick={() => onChange([...rows, newDateRow()])}
+        disabled={rows.length >= MAX_DATES}
+        className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-dashed px-4 text-sm font-semibold hover:bg-muted disabled:opacity-40"
+      >
+        <Plus className="size-4" aria-hidden /> Add another date
+      </button>
+    </fieldset>
   );
 }

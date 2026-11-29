@@ -85,8 +85,17 @@ export const createEventsSchema = z.discriminatedUnion("mode", [
     slots: slotNamesSchema.optional(),
   }),
   z.object({
+    mode: z.literal("dates"),
+    eventType: z.string().trim().min(1).max(40),
+    dates: z
+      .array(z.object({ date: isoDateSchema, title: shortText(80).optional() }))
+      .min(1, "Pick at least one date")
+      .max(60, "Add at most 60 dates at a time"),
+    slots: slotNamesSchema.optional(),
+  }),
+  z.object({
     mode: z.literal("special"),
-    date: isoDateSchema,
+    dates: z.array(isoDateSchema).min(1, "Pick at least one date").max(60, "Add at most 60 dates at a time"),
     title: shortText(80).min(2, "Give the service a name"),
     slots: slotNamesSchema.optional(),
   }),
